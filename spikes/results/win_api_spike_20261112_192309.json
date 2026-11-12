@@ -1,0 +1,116 @@
+{
+  "started": "2026-11-12T19:22:45",
+  "checks": {
+    "S1_env": {
+      "python": "3.11.9",
+      "executable": "C:\\Users\\22212\\AppData\\Local\\Programs\\Python\\Python311\\python.exe",
+      "platform": "Windows-10-10.0.26200-SP0",
+      "psutil": "7.2.2",
+      "logical_cpus": 8,
+      "total_ram_mb": 15914.7,
+      "is_admin": false
+    },
+    "S2_collect": {
+      "cpu_pct": 65.6,
+      "mem_pct": 90.8,
+      "avail_mb": 1459.6,
+      "processes_ok": 357,
+      "processes_denied": 0,
+      "collect_ms": 8193.7
+    },
+    "S3_foreground": {
+      "hwnd": true,
+      "pid": 30772,
+      "name": "WindowsTerminal.exe"
+    },
+    "S4_trim": {
+      "alloc_mb": 300,
+      "result": {
+        "ok": true,
+        "stage": "EmptyWorkingSet",
+        "error": 0,
+        "call_ms": 72.73
+      },
+      "before": {
+        "ws_mb": 309.9,
+        "private_mb": 305.9,
+        "sys_avail_mb": 1071.9
+      },
+      "after": {
+        "0s": {
+          "ws_mb": 0.0,
+          "private_mb": 305.9,
+          "sys_avail_mb": 1041.2
+        },
+        "5s": {
+          "ws_mb": 0.0,
+          "private_mb": 305.9,
+          "sys_avail_mb": 1353.4
+        },
+        "10s": {
+          "ws_mb": 0.0,
+          "private_mb": 305.9,
+          "sys_avail_mb": 2088.9
+        },
+        "after_touch": {
+          "ws_mb": 301.3,
+          "private_mb": 305.9,
+          "sys_avail_mb": 1795.4
+        }
+      },
+      "touch_ms_before_trim": 6.85,
+      "touch_ms_after_trim": 304.22,
+      "ws_reduced_mb": 309.9,
+      "avail_gain_mb": -30.7,
+      "private_change_mb": 0.0
+    },
+    "S5_priority": {
+      "original": 32,
+      "lowered": 16384,
+      "restored": 32,
+      "ok": true,
+      "ms": 0.59
+    },
+    "S7_identity": {
+      "pid": 38144,
+      "create_time": 1794478977.2974265,
+      "same": true,
+      "after_exit_exists": false
+    },
+    "S6_denied": {
+      "system_pid4_trim": {
+        "ok": false,
+        "stage": "OpenProcess",
+        "error": 5
+      },
+      "csrss.exe": {
+        "trim": {
+          "ok": false,
+          "stage": "OpenProcess",
+          "error": 5
+        },
+        "nice": "AccessDenied"
+      },
+      "lsass.exe": {
+        "trim": {
+          "ok": false,
+          "stage": "OpenProcess",
+          "error": 5
+        },
+        "nice": "AccessDenied"
+      },
+      "MsMpEng.exe": {
+        "trim": {
+          "ok": false,
+          "stage": "OpenProcess",
+          "error": 5
+        },
+        "nice": "AccessDenied"
+      }
+    },
+    "self": {
+      "rss_mb": 21.1
+    }
+  },
+  "finished": "2026-11-12T19:23:09"
+}

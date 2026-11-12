@@ -1,0 +1,253 @@
+{
+  "started": "2026-11-12T19:17:18",
+  "checks": {
+    "E1_connect": {
+      "ok": true,
+      "ext_version": "0.0.1",
+      "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36 Edg/157.0.0.0"
+    },
+    "E2_rtt_ms": {
+      "min": 6.68,
+      "median": 22.42,
+      "max": 29.86
+    },
+    "E3_tabs": {
+      "count": 4,
+      "fields": [
+        "active",
+        "audible",
+        "discarded",
+        "host",
+        "last_accessed",
+        "pinned",
+        "status",
+        "tab_id",
+        "window_id"
+      ],
+      "has_url_or_title": false,
+      "sample": [
+        {
+          "tab_id": 1540442529,
+          "window_id": 1540442528,
+          "host": "github.com",
+          "active": false,
+          "audible": false,
+          "pinned": false,
+          "discarded": false,
+          "last_accessed": 1794478548799.649,
+          "status": "complete"
+        },
+        {
+          "tab_id": 1540442527,
+          "window_id": 1540442528,
+          "host": "canvas.yu.ac.kr",
+          "active": false,
+          "audible": false,
+          "pinned": false,
+          "discarded": false,
+          "last_accessed": 1794476910670.066,
+          "status": "complete"
+        },
+        {
+          "tab_id": 1540442579,
+          "window_id": 1540442528,
+          "host": "",
+          "active": false,
+          "audible": false,
+          "pinned": false,
+          "discarded": false,
+          "last_accessed": 1794476776383.373,
+          "status": "complete"
+        },
+        {
+          "tab_id": 1540442578,
+          "window_id": 1540442528,
+          "host": "",
+          "active": true,
+          "audible": false,
+          "pinned": false,
+          "discarded": false,
+          "last_accessed": 1794478549770.176,
+          "status": "complete"
+        }
+      ]
+    },
+    "E4_discard": {
+      "type": "discard_result",
+      "req_id": 1,
+      "ok": true,
+      "old_tab_id": 1540442527,
+      "new_tab_id": 1540442587,
+      "error": null,
+      "elapsed_ms": 32.3
+    },
+    "E5_active_tab": {
+      "type": "discard_result",
+      "req_id": 2,
+      "ok": true,
+      "old_tab_id": 1540442578,
+      "new_tab_id": 1540442588,
+      "error": null,
+      "elapsed_ms": 71.1
+    },
+    "E5_missing_tab": {
+      "type": "discard_result",
+      "req_id": 3,
+      "ok": false,
+      "old_tab_id": 987654321,
+      "error": "No tab with id: 987654321.",
+      "elapsed_ms": 74.1
+    }
+  },
+  "events": [
+    {
+      "type": "event",
+      "event": "updated",
+      "tab_id": 1540442587,
+      "change": {
+        "discarded": true,
+        "status": "unloaded"
+      },
+      "tab": {
+        "tab_id": 1540442587,
+        "window_id": 1540442528,
+        "host": "canvas.yu.ac.kr",
+        "active": false,
+        "audible": false,
+        "pinned": false,
+        "discarded": true,
+        "last_accessed": 1794476910670.066,
+        "status": "unloaded"
+      },
+      "ts": 1794478638906,
+      "host_ts": "2026-11-12T19:17:18"
+    },
+    {
+      "type": "event",
+      "event": "activated",
+      "tab_id": 1540442588,
+      "window_id": 1540442528,
+      "ts": 1794478638926,
+      "host_ts": "2026-11-12T19:17:18"
+    },
+    {
+      "type": "event",
+      "event": "updated",
+      "tab_id": 1540442588,
+      "change": {
+        "discarded": true,
+        "status": "unloaded"
+      },
+      "tab": {
+        "tab_id": 1540442588,
+        "window_id": 1540442528,
+        "host": "",
+        "active": true,
+        "audible": false,
+        "pinned": false,
+        "discarded": true,
+        "last_accessed": 1794478638923.583,
+        "status": "unloaded"
+      },
+      "ts": 1794478638933,
+      "host_ts": "2026-11-12T19:17:18"
+    },
+    {
+      "type": "event",
+      "event": "updated",
+      "tab_id": 1540442588,
+      "change": {
+        "discarded": false,
+        "status": "unloaded"
+      },
+      "tab": {
+        "tab_id": 1540442588,
+        "window_id": 1540442528,
+        "host": "",
+        "active": true,
+        "audible": false,
+        "pinned": false,
+        "discarded": false,
+        "last_accessed": 1794478638923.583,
+        "status": "unloaded"
+      },
+      "ts": 1794478652006,
+      "host_ts": "2026-11-12T19:17:32"
+    },
+    {
+      "type": "event",
+      "event": "updated",
+      "tab_id": 1540442588,
+      "change": {
+        "status": "complete"
+      },
+      "tab": {
+        "tab_id": 1540442588,
+        "window_id": 1540442528,
+        "host": "",
+        "active": true,
+        "audible": false,
+        "pinned": false,
+        "discarded": false,
+        "last_accessed": 1794478638923.583,
+        "status": "complete"
+      },
+      "ts": 1794478652089,
+      "host_ts": "2026-11-12T19:17:32"
+    },
+    {
+      "type": "event",
+      "event": "activated",
+      "tab_id": 1540442586,
+      "window_id": 1540442528,
+      "ts": 1794478659152,
+      "host_ts": "2026-11-12T19:17:39"
+    },
+    {
+      "type": "event",
+      "event": "updated",
+      "tab_id": 1540442586,
+      "change": {
+        "status": "complete"
+      },
+      "tab": {
+        "tab_id": 1540442586,
+        "window_id": 1540442528,
+        "host": "www.naver.com",
+        "active": true,
+        "audible": false,
+        "pinned": false,
+        "discarded": false,
+        "last_accessed": 1794478659101.31,
+        "status": "complete"
+      },
+      "ts": 1794478660901,
+      "host_ts": "2026-11-12T19:17:40"
+    },
+    {
+      "type": "event",
+      "event": "activated",
+      "tab_id": 1540442588,
+      "window_id": 1540442528,
+      "ts": 1794479132880,
+      "host_ts": "2026-11-12T19:25:32"
+    },
+    {
+      "type": "event",
+      "event": "activated",
+      "tab_id": 1540442586,
+      "window_id": 1540442528,
+      "ts": 1794479133426,
+      "host_ts": "2026-11-12T19:25:33"
+    },
+    {
+      "type": "event",
+      "event": "activated",
+      "tab_id": 1540442588,
+      "window_id": 1540442528,
+      "ts": 1794480077144,
+      "host_ts": "2026-11-12T19:41:17"
+    }
+  ],
+  "finished": "2026-11-12T19:41:20"
+}

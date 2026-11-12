@@ -1,0 +1,115 @@
+{
+  "started": "2026-11-12T19:29:06",
+  "checks": {
+    "env": {
+      "mem_pct": 90.4,
+      "avail_mb": 1535,
+      "logical_cpus": 8
+    },
+    "C1_ms": {
+      "nt_query": {
+        "ms": [
+          17.0,
+          5.3,
+          5.3
+        ],
+        "processes": 352
+      },
+      "psutil_attrs": {
+        "ms": [
+          1304.9,
+          1266.7,
+          3254.3
+        ],
+        "processes": 352
+      },
+      "psutil_each": {
+        "ms": [
+          6329.1,
+          6007.8,
+          4335.2
+        ],
+        "processes": 352
+      }
+    },
+    "C2_consistency": {
+      "checked": 352,
+      "mismatched": 4,
+      "examples": [
+        {
+          "pid": 0,
+          "psutil": [
+            "System Idle Process",
+            0.0,
+            8192
+          ],
+          "nt": [
+            "System Idle Process",
+            1794196306.6057894,
+            8192
+          ]
+        },
+        {
+          "pid": 4,
+          "psutil": [
+            "System",
+            0.0,
+            12288
+          ],
+          "nt": [
+            "System",
+            1794196306.6057894,
+            12288
+          ]
+        },
+        {
+          "pid": 140,
+          "psutil": [
+            "",
+            1794196303.5846448,
+            66236416
+          ],
+          "nt": [
+            "Secure System",
+            1794196303.5846448,
+            66236416
+          ]
+        },
+        {
+          "pid": 4448,
+          "psutil": [
+            "MemCompression",
+            1794196321.568544,
+            130953216
+          ],
+          "nt": [
+            "Memory Compression",
+            1794196321.568544,
+            130527232
+          ]
+        }
+      ]
+    },
+    "C3_self_cost": {
+      "cycles": 20,
+      "wall_s": 40.5,
+      "self_cpu_pct_of_total": 0.116,
+      "self_rss_mb": 20.9,
+      "last_top3_cpu": [
+        [
+          1.9,
+          "System"
+        ],
+        [
+          6.5,
+          "Memory Compression"
+        ],
+        [
+          24.3,
+          "vmmemWSL"
+        ]
+      ]
+    }
+  },
+  "finished": "2026-11-12T19:30:13"
+}

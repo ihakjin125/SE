@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+# 등록 스크립트가 PC별 절대 경로로 생성하는 파일
+spikes/edge/host/host.bat
+spikes/edge/host/com.pcrm.spike.json
+logs/status.txt
+logs/install_host.txt
+.pytest_cache/
