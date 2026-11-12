@@ -6,3 +6,5 @@ spikes/edge/host/com.pcrm.spike.json
 logs/status.txt
 logs/install_host.txt
 .pytest_cache/
+logs/targets.txt
+logs/apply.txt

@@ -1,8 +1,11 @@
 """명령줄 진입점.
 
-python -m pcrm observe        관찰 모드를 이 창에서 실행 (Ctrl+C로 종료)
-python -m pcrm start          관찰 모드를 창 없이 백그라운드로 실행
-python -m pcrm stop           백그라운드 관찰 모드 종료
+python -m pcrm run [--mode A|B|C]     이 창에서 실행 (Ctrl+C로 종료). observe는 run의 별칭
+python -m pcrm start [--mode A|B|C]   창 없이 백그라운드로 실행 (기본 A: 판단만 기록)
+python -m pcrm stop           백그라운드 실행 종료
+python -m pcrm targets        관리 대상과 보호·허용 상태
+python -m pcrm allow KEY...   조절 허용 / protect KEY... 보호
+python -m pcrm actions        최근 조치 이력
 python -m pcrm status         현재 상태와 쌓인 기록 수
 python -m pcrm install-host   Edge 연결 프로그램 등록 (최초 1회)
 python -m pcrm reset          사용 이력 초기화 (NFR-04)
@@ -45,14 +48,17 @@ def _running_pid() -> int | None:
         cmd = " ".join(psutil.Process(pid).cmdline())
     except psutil.Error:
         return None
-    return pid if "pcrm" in cmd and "observe" in cmd else None
+    return pid if "pcrm" in cmd and (" run" in cmd or "observe" in cmd) else None
 
 
-def cmd_observe(args: argparse.Namespace) -> int:
-    from pcrm.app import Observer, write_status
+def cmd_run(args: argparse.Namespace) -> int:
+    from pcrm.app import Controller, write_status
     from pcrm.bridge.server import BridgeServer, load_or_create_key
+    from pcrm.control.executor import ActionExecutor
+    from pcrm.control.policy import PolicyEngine, RunMode
     from pcrm.observe.collector import ResourceCollector
     from pcrm.observe.registry import TargetRegistry
+    from pcrm.platform.win_control import WindowsProcessControl
     from pcrm.platform.win_procs import WindowsSource
     from pcrm.store.db import Store
 
@@ -66,12 +72,22 @@ def cmd_observe(args: argparse.Namespace) -> int:
     stop_file = config.data_dir() / "observer.stop"
     stop_file.unlink(missing_ok=True)
 
+    mode = RunMode(args.mode)
     store = Store(config.db_path())
-    store.set_meta("observe_started", datetime.now().isoformat(timespec="seconds"))
-    registry = TargetRegistry(store.protections(), self_pids={os.getpid()})
+    run_id = store.next_run_id()
+    store.start_run(run_id, mode.value, args.scenario, time.time())
+    registry = TargetRegistry(store.protections(), self_pids={os.getpid()},
+                              last_active=store.last_active_times())
     bridge = BridgeServer(config.PIPE_ADDRESS, load_or_create_key(config.key_path()))
+    source = WindowsSource()
+    executor = ActionExecutor(registry.lookup, WindowsProcessControl(), bridge.send, store,
+                              time.time, avail_mb=lambda: source.system()[2], run_id=run_id)
+    bridge.on_event = executor.on_tab_event
     bridge.start()
-    obs = Observer(ResourceCollector(WindowsSource()), registry, store, bridge.state)
+    if r := executor.restore_all("시작 시 복구"):          # 지난번 비정상 종료 대비 (FR-17)
+        log.info("restored priorities from ledger: %s", r.after)
+    ctl = Controller(ResourceCollector(source), registry, store, bridge.state,
+                     engine=PolicyEngine(mode=mode), executor=executor, run_id=run_id)
     stop = threading.Event()
 
     def watch_stop() -> None:   # `python -m pcrm stop`이 만든 파일을 보면 정상 종료
@@ -83,25 +99,33 @@ def cmd_observe(args: argparse.Namespace) -> int:
     def on_status(st: dict) -> None:
         write_status(st)
         if console:
-            print(f"[{datetime.now():%H:%M:%S}] CPU {st['cpu_pct']:5.1f}%  "
-                  f"MEM {st['mem_pct']:5.1f}%  앱 {st['apps']}  탭 {st['tabs']}  "
-                  f"Edge {'연결' if st['edge_connected'] else '미연결'}  "
-                  f"활성 {', '.join(st['active']) or '-'}", flush=True)
+            print(f"[{datetime.now():%H:%M:%S}] {st['mode']} {st['mem_state']:8} "
+                  f"CPU {st['cpu_pct']:5.1f}%  MEM {st['mem_pct']:5.1f}%  앱 {st['apps']}  "
+                  f"탭 {st['tabs']}  허용 {len(st['allowed'])}  "
+                  f"Edge {'연결' if st['edge_connected'] else '미연결'}", flush=True)
+            for r in st["recent"]:
+                if r["ts"] > time.time() - 10:
+                    print(f"    → {r['kind']} {r['target']} {r['status']}: {r['reason']}")
 
-    log.info("observe start pid=%s db=%s", os.getpid(), config.db_path())
+    log.info("run start mode=%s run_id=%s pid=%s", mode.value, run_id, os.getpid())
     if console:
-        print("관찰 모드 시작. 어떤 앱·탭에도 제어 명령을 보내지 않습니다. 종료: Ctrl+C")
+        print(f"PCRM 시작 (모드 {mode.value}, 시험 #{run_id}). 허용한 대상만 조절합니다. 종료: Ctrl+C")
     try:
-        obs.run(stop, on_status=on_status)
+        ctl.run(stop, on_status=on_status)
     except KeyboardInterrupt:
         pass
     finally:
         stop.set()
+        try:
+            ctl.shutdown()
+        except Exception:
+            log.exception("shutdown restore failed")
+        store.end_run(run_id, time.time())
         bridge.stop()
         store.close()
         stop_file.unlink(missing_ok=True)
         config.pid_path().unlink(missing_ok=True)
-        log.info("observe stop cycles=%d slow=%d", obs.cycles, obs.slow_cycles)
+        log.info("run stop cycles=%d slow=%d", ctl.cycles, ctl.slow_cycles)
     return 0
 
 
@@ -112,12 +136,13 @@ def cmd_start(args: argparse.Namespace) -> int:
     pyw = Path(sys.executable).with_name("pythonw.exe")
     exe = str(pyw if pyw.exists() else sys.executable)
     flags = 0x00000008 | 0x00000200   # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
-    subprocess.Popen([exe, "-m", "pcrm", "observe", "--quiet"], cwd=REPO_ROOT,
+    subprocess.Popen([exe, "-m", "pcrm", "run", "--quiet", "--mode", args.mode,
+                      "--scenario", args.scenario], cwd=REPO_ROOT,
                      creationflags=flags, close_fds=True)
     for _ in range(20):
         time.sleep(0.5)
         if pid := _running_pid():
-            print(f"관찰 모드를 백그라운드에서 시작했습니다 (pid {pid}).")
+            print(f"모드 {args.mode}로 백그라운드에서 시작했습니다 (pid {pid}).")
             return 0
     print(f"시작을 확인하지 못했습니다. 로그를 확인하세요: {config.log_path()}")
     return 1
@@ -150,6 +175,8 @@ def cmd_status(args: argparse.Namespace) -> int:
         print(f"마지막 상태 ({age:.0f}초 전): CPU {st['cpu_pct']}%, MEM {st['mem_pct']}%, "
               f"가용 {st['avail_mb']:.0f}MB, 앱 {st['apps']}개, 탭 {st['tabs']}개, "
               f"Edge {'연결' if st['edge_connected'] else '미연결'}, 느린 주기 {st['slow_cycles']}회")
+        print(f"모드 {st.get('mode')} (시험 #{st.get('run_id')}), 메모리 상태 {st.get('mem_state')}, "
+              f"CPU 상태 {st.get('cpu_state')}, 허용 대상 {len(st.get('allowed', []))}개")
         print("메모리 상위 앱:")
         for name, mb, cpu, ctl in st["top_apps"]:
             print(f"  {name:32} {mb:6} MB  CPU {cpu:5.1f}%  {ctl}")
@@ -164,6 +191,66 @@ def cmd_status(args: argparse.Namespace) -> int:
         print("최근 24시간 활성화 횟수 상위:")
         for key, n in store.usage_summary(time.time() - 86400):
             print(f"  {key:40} {n}")
+    finally:
+        store.close()
+    return 0
+
+
+def cmd_targets(args: argparse.Namespace) -> int:
+    """관리 대상 목록 (마지막 상태 기준). 보호·허용을 정할 때 참고한다."""
+    try:
+        st = json.loads(config.status_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        print("상태 파일 없음. 먼저 start_observer.bat로 실행하세요.")
+        return 1
+    rows = st.get("targets", [])
+    if not args.all:
+        rows = [r for r in rows if r["mb"] >= 50 or r["key"].startswith("tab:")]
+    print(f"{'대상':42} {'MB':>6} {'CPU%':>5} {'비활성':>8}  설정       비고")
+    for r in rows:
+        idle = f"{r['idle_s'] / 60:.0f}분" if r["idle_s"] >= 60 else f"{r['idle_s']:.0f}초"
+        note = ", ".join(x for x, on in (("사용 중", r["active"]), ("재생 중", r["audible"]),
+                                         ("내려감", r["discarded"]),
+                                         ("브라우저", r["control"] == "BROWSER")) if on)
+        print(f"{r['key']:42} {r['mb']:6} {r['cpu']:5.1f} {idle:>8}  {r['protection']:10} {note}")
+    print("\n허용: python -m pcrm allow <대상>   보호: python -m pcrm protect <대상>")
+    return 0
+
+
+def _set_protection(keys: list[str], value: str) -> int:
+    from pcrm.model import Protection
+    from pcrm.store.db import Store
+    store = Store(config.db_path())
+    try:
+        known = store.protections()
+        for k in keys:
+            if k not in known:
+                print(f"모르는 대상: {k} (python -m pcrm targets로 확인)")
+                continue
+            store.set_protection(k, Protection(value))
+            print(f"{k}: {value}")
+        store.flush()
+    finally:
+        store.close()
+    return 0
+
+
+def cmd_allow(args: argparse.Namespace) -> int:
+    return _set_protection(args.keys, "ALLOWED")
+
+
+def cmd_protect(args: argparse.Namespace) -> int:
+    return _set_protection(args.keys, "PROTECTED")
+
+
+def cmd_actions(args: argparse.Namespace) -> int:
+    from pcrm.store.db import Store
+    store = Store(config.db_path())
+    try:
+        for aid, ts, key, kind, status, reason, lat, w30 in store.recent_actions(args.n):
+            ret = "" if lat is None else f"  복귀 {lat / 1000:.1f}s{' (30초 내)' if w30 else ''}"
+            print(f"#{aid:<5} {datetime.fromtimestamp(ts):%m-%d %H:%M:%S} {kind:12} {status:17} "
+                  f"{key}  {reason}{ret}")
     finally:
         store.close()
     return 0
@@ -193,12 +280,22 @@ def cmd_reset(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="pcrm", description="PC 자원 관리 제어기")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    p = sub.add_parser("observe", help="관찰 모드 실행")
-    p.add_argument("--quiet", action="store_true", help="콘솔 출력 없이 실행")
-    p.set_defaults(fn=cmd_observe)
-    for name, fn in (("start", cmd_start), ("stop", cmd_stop), ("status", cmd_status),
+    for name in ("run", "observe", "start"):
+        p = sub.add_parser(name)
+        p.add_argument("--mode", choices=["A", "B", "C"], default="A",
+                       help="A: 판단만 기록, B: 고정 규칙, C: 개인화 (기본 A)")
+        p.add_argument("--scenario", default="daily", help="시험 시나리오 이름")
+        p.add_argument("--quiet", action="store_true", help="콘솔 출력 없이 실행")
+        p.set_defaults(fn=cmd_start if name == "start" else cmd_run)
+    for name, fn in (("stop", cmd_stop), ("status", cmd_status),
                      ("install-host", cmd_install_host), ("reset", cmd_reset)):
         sub.add_parser(name).set_defaults(fn=fn)
+    p = sub.add_parser("targets"); p.add_argument("--all", action="store_true")
+    p.set_defaults(fn=cmd_targets)
+    for name, fn in (("allow", cmd_allow), ("protect", cmd_protect)):
+        p = sub.add_parser(name); p.add_argument("keys", nargs="+"); p.set_defaults(fn=fn)
+    p = sub.add_parser("actions"); p.add_argument("-n", type=int, default=20)
+    p.set_defaults(fn=cmd_actions)
     args = ap.parse_args(argv)
     return args.fn(args)
 

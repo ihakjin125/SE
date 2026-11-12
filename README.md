@@ -7,8 +7,8 @@
 | 단계 | 내용 | 상태 |
 | --- | --- | --- |
 | 기술 검증 (WBS 2.1·2.2) | Windows API·Edge 연동 확인 → `docs/spike_report.md` | 완료 |
-| 관찰 모드 (WBS 3.1·3.2·3.3 일부) | 자원 수집, 앱·탭 식별, 사용 이력 기록. **제어 명령은 보내지 않음** | 구현 |
-| 정책·실행 (WBS 3.4) | 상태 머신, 보호 검사, 탭 내리기·작업 집합·우선순위 | 예정 |
+| 관찰 (WBS 3.1·3.2·3.3) | 자원 수집, 앱·탭 식별, 사용 이력 기록 | 구현 |
+| 정책·실행 (WBS 3.4) | 상태 머신, 보호 검사, 탭 내리기·작업 집합·우선순위, 효과·복귀 측정, A·B·C 모드 | 구현 |
 | 예측·개인화 (WBS 4.x) | 로지스틱 회귀, 유예 배수 | 예정 |
 | 화면 (WBS 3.5) | 실시간·묶음 설정·비교 대시보드 | 예정 |
 
@@ -18,7 +18,9 @@
 
 1. `setup.bat` — 패키지 설치, 단위 시험, Edge 연결 프로그램 등록
 2. Edge `edge://extensions` → 개발자 모드 → 압축 풀린 확장 로드 → `extension` 폴더
-3. `start_observer.bat` — 관찰 모드를 창 없이 시작 / `stop_observer.bat` — 종료 / `status.bat` — 상태
+3. `start_observer.bat` — 모드 A(판단만 기록)로 창 없이 시작 / `stop_observer.bat` — 종료 / `status.bat` — 상태 / `targets.bat` — 대상 목록·최근 조치
+4. 조절해도 되는 대상만 허용: `python -m pcrm allow tab:example.com` (처음 보는 대상은 모두 보호 상태)
+5. 실제 조절: `python -m pcrm start --mode B` (고정 규칙) 또는 `--mode C` (개인화)
 
 기록은 `%LOCALAPPDATA%\pcrm\pcrm.db`(로컬 SQLite)에만 저장되며, 탭은 호스트 이름만 저장한다. `python -m pcrm reset`으로 사용 이력을 지울 수 있다.
 
@@ -32,6 +34,8 @@
 | `pcrm/bridge/` | C-04 연결 브리지 (앱 쪽 서버, Native Messaging 호스트) |
 | `pcrm/store/db.py` | C-08 이력 저장소 |
 | `pcrm/platform/` | Windows API 접근 (정보 은닉) |
-| `pcrm/app.py` | 관찰 파이프라인 (수집 → 식별 → 기록) |
+| `pcrm/control/policy.py` | C-05 정책 엔진 (U-03) |
+| `pcrm/control/executor.py` | C-06 조치 실행기 (U-04) |
+| `pcrm/app.py` | 제어 루프 (수집 → 식별 → 판단 → 실행 → 기록) |
 | `tests/` | 단위 시험 (UT-xx-x). `python -m pytest` |
 | `spikes/` | 기술 검증 코드와 결과 |

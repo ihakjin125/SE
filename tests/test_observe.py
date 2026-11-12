@@ -177,3 +177,12 @@ def test_disconnect_does_not_remove_tabs():
     assert r.events == []
     r = reg.update(col.collect(), st)
     assert r.events == []
+
+
+def test_idle_continues_after_restart():
+    """UT-01-13 (DC-14): 저장된 마지막 사용 시각이 있으면 재시작 후에도 비활성 시간이 이어진다."""
+    src, clock, col = make()
+    src.add(10, "a.exe")
+    reg = TargetRegistry(last_active={"app:a.exe": clock.t - 3600})
+    t = reg.update(col.collect(), TabState()).targets[0]
+    assert t.idle_s == 3600.0

@@ -43,3 +43,58 @@ def test_collect_speed():
     for _ in range(5):
         col.collect()
     assert (time.perf_counter() - t) / 5 < 0.2
+
+
+@pytest.fixture
+def child():
+    """100MB를 점유한 테스트 앱 (실제 앱 대신 사용, 과제 1 위험 대응)."""
+    import subprocess
+    code = ("import sys,time\nb=bytearray(100*1024*1024)\n"
+            "for i in range(0,len(b),4096): b[i]=1\nprint('ready',flush=True)\nsys.stdin.read()")
+    p = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE,
+                         stdout=subprocess.PIPE, text=True,
+                         creationflags=subprocess.CREATE_NO_WINDOW)
+    assert p.stdout.readline().strip() == "ready"
+    yield p
+    p.stdin.close(); p.wait(5)
+
+
+def test_trim_real_process(child):
+    """UT-04-2 실제 (FR-16): EmptyWorkingSet 후 작업 집합이 크게 줄고 전용 바이트는 그대로."""
+    import psutil
+    from pcrm.platform.win_control import WindowsProcessControl
+    ct = psutil.Process(child.pid).create_time()
+    ctl = WindowsProcessControl()
+    ws0, pr0 = ctl.memory(child.pid, ct)
+    ctl.trim(child.pid, ct)
+    ws1, pr1 = ctl.memory(child.pid, ct)
+    assert ws0 > 90 * 2**20 and ws1 < ws0 / 4
+    assert abs(pr1 - pr0) < 8 * 2**20
+
+
+def test_priority_real_process(child):
+    """UT-04-4 실제 (FR-17): BELOW_NORMAL로 낮추고 원래 값으로 복구."""
+    import psutil
+    from pcrm.platform.win_control import WindowsProcessControl
+    ct = psutil.Process(child.pid).create_time()
+    ctl = WindowsProcessControl()
+    orig = ctl.priority(child.pid, ct)
+    ctl.set_priority(child.pid, ct, ctl.lower_to)
+    assert ctl.priority(child.pid, ct) == psutil.BELOW_NORMAL_PRIORITY_CLASS
+    assert ctl.is_lower(ctl.priority(child.pid, ct), ctl.lower_to)
+    ctl.set_priority(child.pid, ct, orig)
+    assert ctl.priority(child.pid, ct) == orig
+
+
+def test_identity_and_denied(child):
+    """UT-04-3 실제 (FR-06, FR-18): 시작 시각이 다르면 없는 것으로, 시스템 프로세스는 PermissionError."""
+    import psutil
+    from pcrm.platform.win_control import WindowsProcessControl
+    ctl = WindowsProcessControl()
+    ct = psutil.Process(child.pid).create_time()
+    assert ctl.alive(child.pid, ct) and not ctl.alive(child.pid, ct - 100)
+    with pytest.raises(ProcessLookupError):
+        ctl.trim(child.pid, ct - 100)
+    lsass = next(p for p in psutil.process_iter(["name"]) if p.info["name"] == "lsass.exe")
+    with pytest.raises(PermissionError):
+        ctl.trim(lsass.pid, lsass.create_time())

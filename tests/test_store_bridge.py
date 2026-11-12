@@ -50,6 +50,7 @@ def test_store_usage_and_reset(store):
     store.flush()
     assert store.usage_summary(0) == [("app:a.exe", 2)]
     assert store.counts()["resource_samples"] == 1
+    assert store.last_active_times() == {"app:a.exe": 30.0}
     store.reset_history(); store.flush()
     c = store.counts()
     assert c["usage_events"] == 0 and c["resource_samples"] == 0 and c["targets"] == 1

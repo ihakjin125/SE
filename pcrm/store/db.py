@@ -47,6 +47,9 @@ CREATE TABLE IF NOT EXISTS samples (
 CREATE TABLE IF NOT EXISTS model_versions (
     version INTEGER PRIMARY KEY, trained_at REAL, n_samples INTEGER, precision REAL,
     recall REAL, f1 REAL, mode TEXT);
+CREATE TABLE IF NOT EXISTS prio_ledger (
+    pid INTEGER NOT NULL, create_time REAL NOT NULL, target_key TEXT NOT NULL,
+    original INTEGER NOT NULL, lowered_to INTEGER NOT NULL, PRIMARY KEY (pid, create_time));
 CREATE TABLE IF NOT EXISTS runs (
     run_id INTEGER PRIMARY KEY, mode TEXT NOT NULL, scenario TEXT, started REAL, ended REAL);
 """
@@ -135,6 +138,75 @@ class Store:
         self._submit(lambda c: c.execute(
             "INSERT INTO resource_samples VALUES (?,?,?,?,?,?,?)", row))
 
+    # ---- 조치 기록 (FR-19, FR-27, FR-28) ----
+    def max_action_id(self) -> int:
+        return self._query("SELECT COALESCE(MAX(action_id), 0) FROM actions")[0][0]
+
+    def record_action(self, action_id: int, ts: float, run_id: int | None, key: str,
+                      kind: str, state: str, reason: str, p: float | None, status: str,
+                      before: dict | None, after: dict | None) -> None:
+        row = (action_id, ts, run_id, key, kind, state, reason, p, status,
+               json.dumps(before) if before is not None else None,
+               json.dumps(after) if after is not None else None)
+        self._submit(lambda c: c.execute(
+            "INSERT INTO actions VALUES (?,?,?,?,?,?,?,?,?,?,?)", row))
+
+    def record_effect(self, action_id: int, offset_s: int, ws: int | None,
+                      private: int | None, avail_mb: float | None) -> None:
+        row = (action_id, offset_s, ws, private, avail_mb)
+        self._submit(lambda c: c.execute(
+            "INSERT OR REPLACE INTO action_effects VALUES (?,?,?,?,?)", row))
+
+    def record_return(self, action_id: int, returned_at: float, latency_ms: float | None,
+                      within_30s: bool) -> None:
+        row = (action_id, returned_at, latency_ms, int(within_30s))
+        self._submit(lambda c: c.execute(
+            "INSERT OR REPLACE INTO returns VALUES (?,?,?,?)", row))
+
+    def regrow_ratio(self, key: str) -> float:
+        """가장 최근 작업 집합 줄이기에서 60초 뒤 다시 늘어난 비율 (0=그대로, 1=원래대로)."""
+        r = self._query(
+            "SELECT a.before, a.after, e.ws_bytes FROM actions a JOIN action_effects e "
+            "ON a.action_id = e.action_id AND e.offset_s = 60 "
+            "WHERE a.target_key=? AND a.kind='TRIM_WS' AND a.status='OK' "
+            "ORDER BY a.ts DESC LIMIT 1", (key,))
+        if not r:
+            return 0.0
+        before, after, ws60 = json.loads(r[0][0])["ws"], json.loads(r[0][1])["ws"], r[0][2]
+        freed = before - after
+        return max(0.0, min(1.0, (ws60 - after) / freed)) if freed > 0 and ws60 else 0.0
+
+    def recent_actions(self, limit: int = 20) -> list[tuple]:
+        return self._query(
+            "SELECT a.action_id, a.ts, a.target_key, a.kind, a.status, a.reason, "
+            "r.latency_ms, r.within_30s FROM actions a LEFT JOIN returns r "
+            "ON a.action_id = r.action_id ORDER BY a.ts DESC LIMIT ?", (limit,))
+
+    # ---- 우선순위 장부 (FR-17: 비정상 종료 후에도 복구) ----
+    def ledger_put(self, pid: int, ct: float, key: str, original: int, lowered: int) -> None:
+        row = (pid, ct, key, original, lowered)
+        self._submit(lambda c: c.execute(
+            "INSERT OR REPLACE INTO prio_ledger VALUES (?,?,?,?,?)", row))
+
+    def ledger_delete(self, pid: int, ct: float) -> None:
+        self._submit(lambda c: c.execute(
+            "DELETE FROM prio_ledger WHERE pid=? AND create_time=?", (pid, ct)))
+
+    def ledger_all(self) -> list[tuple[int, float, str, int, int]]:
+        return self._query("SELECT pid, create_time, target_key, original, lowered_to "
+                           "FROM prio_ledger")
+
+    # ---- 시험 실행 (FR-29, NFR-07) ----
+    def start_run(self, run_id: int, mode: str, scenario: str, ts: float) -> None:
+        self._submit(lambda c: c.execute("INSERT INTO runs VALUES (?,?,?,?,NULL)",
+                                         (run_id, mode, scenario, ts)))
+
+    def end_run(self, run_id: int, ts: float) -> None:
+        self._submit(lambda c: c.execute("UPDATE runs SET ended=? WHERE run_id=?", (ts, run_id)))
+
+    def next_run_id(self) -> int:
+        return self._query("SELECT COALESCE(MAX(run_id), 0) + 1 FROM runs")[0][0]
+
     # ---- 조회 ----
     def counts(self) -> dict[str, int]:
         tables = ["targets", "usage_events", "resource_samples", "actions", "samples"]
@@ -145,6 +217,12 @@ class Store:
             "SELECT target_key, COUNT(*) FROM usage_events WHERE event='ACTIVATE' AND ts>=? "
             "GROUP BY target_key ORDER BY 2 DESC LIMIT ?", (since, limit))
 
+    def last_active_times(self) -> dict[str, float]:
+        """대상별 마지막 사용 시각 (재시작 후 비활성 시간을 이어받기 위함, DC-14)."""
+        return dict(self._query(
+            "SELECT target_key, MAX(ts) FROM usage_events "
+            "WHERE event IN ('ACTIVATE', 'DEACTIVATE') GROUP BY target_key"))
+
     def first_ts(self) -> float | None:
         return self._query("SELECT MIN(ts) FROM resource_samples")[0][0]
 
@@ -152,7 +230,7 @@ class Store:
     def reset_history(self) -> None:
         def wipe(c: sqlite3.Connection) -> None:
             for t in ("usage_events", "resource_samples", "actions", "action_effects",
-                      "returns", "samples", "model_versions", "runs"):
+                      "returns", "samples", "model_versions", "runs"):   # 장부는 복구용이라 유지
                 c.execute(f"DELETE FROM {t}")
         self._submit(wipe)
 

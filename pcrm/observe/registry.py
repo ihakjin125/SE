@@ -41,14 +41,20 @@ class RegistryResult:
 
 class TargetRegistry:
     def __init__(self, protections: dict[str, Protection] | None = None,
-                 self_pids: set[int] | None = None) -> None:
+                 self_pids: set[int] | None = None,
+                 last_active: dict[str, float] | None = None) -> None:
         self._protection: dict[str, Protection] = dict(protections or {})
         self._self_pids = set(self_pids or ())
         self._first_seen: dict[str, float] = {}
-        self._last_active: dict[str, float] = {}
+        self._last_active: dict[str, float] = dict(last_active or {})   # DC-14
         self._present: set[str] = set()
         self._active: frozenset[str] = frozenset()
         self._started = False
+        self._current: dict[str, Target] = {}
+
+    def lookup(self, key: str) -> Target | None:
+        """가장 최근 갱신 시점의 대상 (실행기의 실행 직전 재검사용)."""
+        return self._current.get(key)
 
     # ---- 사용자 설정 (FR-08) ----
     def set_protection(self, key: str, p: Protection) -> None:
@@ -76,6 +82,9 @@ class TargetRegistry:
         for t in targets:
             if t.key not in self._first_seen:
                 self._first_seen[t.key] = ts
+            la = t.extra.get("last_accessed")
+            if la and t.key not in active and la > self._last_active.get(t.key, 0.0):
+                self._last_active[t.key] = min(la, ts)   # Edge가 아는 마지막 사용 시각
             if t.key not in self._protection:
                 self._protection[t.key] = Protection.PROTECTED   # FR-09
                 new.append(t)
@@ -98,6 +107,7 @@ class TargetRegistry:
         self._present, self._active, self._started = present, frozenset(active), True
 
         targets.sort(key=lambda t: (t.kind != Kind.APP, -t.ws_bytes, t.key))
+        self._current = by_key
         return RegistryResult(targets, events, new, self._active)
 
     def _app_targets(self, snap: Snapshot) -> list[Target]:
@@ -139,8 +149,12 @@ class TargetRegistry:
             t = groups.get(key)
             if t is None:
                 t = groups[key] = Target(key=key, kind=Kind.TAB, display=tab.host,
-                                         discarded=True)
+                                         discarded=True, extra={"tabs": []})
             t.tab_ids += (tab.tab_id,)
+            t.extra["tabs"].append(tab)
+            if tab.last_accessed:
+                t.extra["last_accessed"] = max(t.extra.get("last_accessed", 0.0),
+                                               tab.last_accessed / 1000.0)
             t.audible = t.audible or tab.audible
             t.pinned = t.pinned or tab.pinned
             t.discarded = t.discarded and tab.discarded
