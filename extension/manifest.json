@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "PCRM 탭 연동",
+  "version": "0.1.0",
+  "description": "PC 자원 관리 제어기의 Edge 연동 (C-03). 탭의 호스트 이름과 상태만 전송하며 URL·제목·본문은 수집하지 않습니다.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA5e2r90dRn4GS0zMBwQd/WTwwbL0aoW+WAh8kaQG27A/uQNfcSNHI7oyEsQyd0VhMW1Lo7MxN32yGPC9UTi2gj8o0Kr1QLzkOzh4OwvrEZ9vfGrrkcJqUN2WBuLgTpIVvXgiCBuXpbRb+l61TkGljtKWMRf21/kXoIorWuX0GBdGUFvrSNLrssc2kx6vClMYdup1fCEye5158MGE7SJh76AaSaS3jq8GxvNgx7n/Cq0mcbShCsRsrywFqcyM6ccpM2J5MYq5/lH918ugJ8qAU1YCkc13bC4UG5jsxlrtXdJ9AH5de54Yl95oLltaCbis+5IANMLlm2/0J36YdGeaFCwIDAQAB",
+  "permissions": [
+    "tabs",
+    "nativeMessaging"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "minimum_chrome_version": "121"
+}

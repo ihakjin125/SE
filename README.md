@@ -1,1 +1,37 @@
-# SE
+# PCRM: 작업 묶음 및 재사용 예측 기반 개인화 PC 자원 관리 제어기
+
+소프트웨어공학 프로젝트 (22212050 이학진). 과제 문서: `assignment1.md`(프로젝트 관리) · `assignment2.md`(요구사항) · `assignment3.md`(설계)
+
+## 현재 단계
+
+| 단계 | 내용 | 상태 |
+| --- | --- | --- |
+| 기술 검증 (WBS 2.1·2.2) | Windows API·Edge 연동 확인 → `docs/spike_report.md` | 완료 |
+| 관찰 모드 (WBS 3.1·3.2·3.3 일부) | 자원 수집, 앱·탭 식별, 사용 이력 기록. **제어 명령은 보내지 않음** | 구현 |
+| 정책·실행 (WBS 3.4) | 상태 머신, 보호 검사, 탭 내리기·작업 집합·우선순위 | 예정 |
+| 예측·개인화 (WBS 4.x) | 로지스틱 회귀, 유예 배수 | 예정 |
+| 화면 (WBS 3.5) | 실시간·묶음 설정·비교 대시보드 | 예정 |
+
+설계와 달라진 점은 `docs/design_changes.md`에 기록한다.
+
+## 사용법 (Windows 11, Python 3.11)
+
+1. `setup.bat` — 패키지 설치, 단위 시험, Edge 연결 프로그램 등록
+2. Edge `edge://extensions` → 개발자 모드 → 압축 풀린 확장 로드 → `extension` 폴더
+3. `start_observer.bat` — 관찰 모드를 창 없이 시작 / `stop_observer.bat` — 종료 / `status.bat` — 상태
+
+기록은 `%LOCALAPPDATA%\pcrm\pcrm.db`(로컬 SQLite)에만 저장되며, 탭은 호스트 이름만 저장한다. `python -m pcrm reset`으로 사용 이력을 지울 수 있다.
+
+## 구조
+
+| 경로 | 구성 요소 (과제 3) |
+| --- | --- |
+| `pcrm/observe/collector.py` | C-01 자원 수집기 |
+| `pcrm/observe/registry.py` | C-02 대상 레지스트리 |
+| `extension/` | C-03 Edge 확장 |
+| `pcrm/bridge/` | C-04 연결 브리지 (앱 쪽 서버, Native Messaging 호스트) |
+| `pcrm/store/db.py` | C-08 이력 저장소 |
+| `pcrm/platform/` | Windows API 접근 (정보 은닉) |
+| `pcrm/app.py` | 관찰 파이프라인 (수집 → 식별 → 기록) |
+| `tests/` | 단위 시험 (UT-xx-x). `python -m pytest` |
+| `spikes/` | 기술 검증 코드와 결과 |

@@ -1,0 +1,40 @@
+============================= test session starts =============================
+platform win32 -- Python 3.11.9, pytest-9.2.0, pluggy-1.7.0 -- C:\Users\22212\AppData\Local\Programs\Python\Python311\python.exe
+cachedir: .pytest_cache
+rootdir: C:\SE
+plugins: anyio-4.14.1
+collecting ... collected 22 items
+
+tests/test_observe.py::test_cpu_percent_from_delta PASSED                [  4%]
+tests/test_observe.py::test_pid_reuse_not_mixed PASSED                   [  9%]
+tests/test_observe.py::test_snapshot_fields PASSED                       [ 13%]
+tests/test_observe.py::test_parse_nt_buffer PASSED                       [ 18%]
+tests/test_observe.py::test_new_targets_protected_by_default PASSED      [ 22%]
+tests/test_observe.py::test_saved_protection_kept PASSED                 [ 27%]
+tests/test_observe.py::test_app_grouping_and_control PASSED              [ 31%]
+tests/test_observe.py::test_activate_deactivate_and_idle PASSED          [ 36%]
+tests/test_observe.py::test_create_remove_events PASSED                  [ 40%]
+tests/test_observe.py::test_tab_active_only_when_edge_foreground_and_focused PASSED [ 45%]
+tests/test_observe.py::test_same_host_tabs_grouped PASSED                [ 50%]
+tests/test_observe.py::test_disconnect_does_not_remove_tabs PASSED       [ 54%]
+tests/test_store_bridge.py::test_store_targets_and_protection PASSED     [ 59%]
+tests/test_store_bridge.py::test_store_usage_and_reset PASSED            [ 63%]
+tests/test_store_bridge.py::test_store_writer_survives_bad_write PASSED  [ 68%]
+tests/test_store_bridge.py::test_native_message_framing PASSED           [ 72%]
+tests/test_store_bridge.py::test_bridge_relay_end_to_end PASSED          [ 77%]
+tests/test_store_bridge.py::test_bridge_rejects_wrong_key PASSED         [ 81%]
+tests/test_store_bridge.py::test_observer_step_records PASSED            [ 86%]
+tests/test_windows.py::test_windows_source_reads_self PASSED             [ 90%]
+tests/test_windows.py::test_windows_source_system_and_foreground PASSED  [ 95%]
+tests/test_windows.py::test_collect_speed PASSED                         [100%]
+
+============================== warnings summary ===============================
+..\Users\22212\AppData\Local\Programs\Python\Python311\Lib\site-packages\anyio\pytest_plugin.py:14
+  C:\Users\22212\AppData\Local\Programs\Python\Python311\Lib\site-packages\anyio\pytest_plugin.py:14: PytestRemovedIn10Warning: _pytest.python.CallSpec2 has been renamed to CallSpec.
+  The CallSpec2 alias will be removed in pytest 10.
+  Update imports to use CallSpec instead.
+  See https://docs.pytest.org/en/stable/deprecations.html#callspec2-renamed
+    from _pytest.python import CallSpec2
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== 22 passed, 1 warning in 1.36s ========================
