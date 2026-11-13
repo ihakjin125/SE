@@ -137,6 +137,7 @@ class ActionExecutor:
                            before={"tabs": len(tabs)}, after={"discarded": ok},
                            error="; ".join(errors) or None)
         with self._lock:
+            self._supersede(t.key, ts)
             self._pending[t.key] = _Pending(res.action_id, d.kind, ts, new_ids)
             for i in new_ids:
                 self._tab_pending[i] = t.key
@@ -175,6 +176,7 @@ class ActionExecutor:
         with self._lock:
             for off in EFFECT_OFFSETS_S:
                 self._effects.append((ts + off, res.action_id, off, tt, after))
+            self._supersede(t.key, ts)
             self._pending[t.key] = _Pending(res.action_id, d.kind, ts)
         return res
 
@@ -290,7 +292,11 @@ class ActionExecutor:
                 p = self._pending.get(key) if key else None
                 if p is None:
                     continue
-                if m.get("event") == "activated" and p.started is None:
+                log.info("tab event %s tab=%s key=%s change=%s", m.get("event"), tid, key,
+                         m.get("change"))
+                reloading = (m.get("event") == "updated"
+                             and m.get("change", {}).get("discarded") is False)
+                if (m.get("event") == "activated" or reloading) and p.started is None:
                     if ts - p.ts > RETURN_WINDOW_S:
                         self._drop(key)
                     else:
@@ -315,9 +321,20 @@ class ActionExecutor:
 
     def _finish(self, key: str, p: _Pending, done_ts: float) -> None:
         """잠금을 잡은 상태에서 호출."""
-        latency_ms = max(0.0, (done_ts - p.started) * 1000) if p.started else None
+        latency_ms = round(max(0.0, (done_ts - p.started) * 1000), 1) if p.started else None
         self._store.record_return(p.action_id, p.started or done_ts, latency_ms,
                                   (p.started or done_ts) - p.ts <= EARLY_RETURN_S)
+        self._drop(key)
+
+    def _supersede(self, key: str, ts: float) -> None:
+        """같은 대상에 새 제한 조치를 하는데 이전 조치의 복귀가 아직 기록되지 않았다면,
+        그사이 대상이 다시 쓰였다는 뜻이다(D-03). 시각을 모르면 latency 없이 복귀로 남긴다."""
+        p = self._pending.get(key)
+        if p is None:
+            return
+        log.info("return not observed for action %s (%s), closing as returned", p.action_id, key)
+        self._store.record_return(p.action_id, p.started, None,
+                                  p.started is not None and p.started - p.ts <= EARLY_RETURN_S)
         self._drop(key)
 
     def _drop(self, key: str) -> None:

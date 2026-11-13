@@ -95,6 +95,14 @@ def cmd_run(args: argparse.Namespace) -> int:
             if stop_file.exists():
                 stop.set()
     threading.Thread(target=watch_stop, daemon=True).start()
+    if args.enter_to_stop:   # bat 안에서 Ctrl+C를 쓰면 bat 자체가 끝나므로 Enter로 종료
+        def wait_enter() -> None:
+            try:
+                input()
+            except EOFError:
+                return
+            stop.set()
+        threading.Thread(target=wait_enter, daemon=True).start()
 
     def on_status(st: dict) -> None:
         write_status(st)
@@ -286,6 +294,7 @@ def main(argv: list[str] | None = None) -> int:
                        help="A: 판단만 기록, B: 고정 규칙, C: 개인화 (기본 A)")
         p.add_argument("--scenario", default="daily", help="시험 시나리오 이름")
         p.add_argument("--quiet", action="store_true", help="콘솔 출력 없이 실행")
+        p.add_argument("--enter-to-stop", action="store_true", help="Enter를 누르면 종료")
         p.set_defaults(fn=cmd_start if name == "start" else cmd_run)
     for name, fn in (("stop", cmd_stop), ("status", cmd_status),
                      ("install-host", cmd_install_host), ("reset", cmd_reset)):

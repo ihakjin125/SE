@@ -157,8 +157,8 @@ class Store:
         self._submit(lambda c: c.execute(
             "INSERT OR REPLACE INTO action_effects VALUES (?,?,?,?,?)", row))
 
-    def record_return(self, action_id: int, returned_at: float, latency_ms: float | None,
-                      within_30s: bool) -> None:
+    def record_return(self, action_id: int, returned_at: float | None,
+                      latency_ms: float | None, within_30s: bool) -> None:
         row = (action_id, returned_at, latency_ms, int(within_30s))
         self._submit(lambda c: c.execute(
             "INSERT OR REPLACE INTO returns VALUES (?,?,?,?)", row))

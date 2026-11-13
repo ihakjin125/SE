@@ -243,3 +243,26 @@ def test_action_log_has_reason_and_state(env):
         "SELECT kind, state, reason, p_reuse, status, before FROM actions")
     assert (kind, state, status, p) == ("TRIM_WS", "ELEVATED", "OK", 0.03)
     assert "비활성" in reason and json.loads(before)["ws"] == 200 * 2**20
+
+
+def test_d03_missed_return_closed_on_next_action(env):
+    """D-03 회귀 시험: 복귀를 관찰하지 못한 채 같은 대상을 다시 내리면, 이전 조치는 '복귀(시각 미상)'로 남는다."""
+    env.tab(ids=(5,))
+    r1 = env.ex.execute(dec(ActionKind.DISCARD_TAB, "tab:a.com"))
+    env.tab(ids=(105,))                                   # 그사이 다시 로드됨 (이벤트 놓침)
+    r2 = env.ex.execute(dec(ActionKind.DISCARD_TAB, "tab:a.com"))
+    assert r2.status == Status.OK
+    assert env.rows("SELECT action_id, latency_ms FROM returns") == [(r1.action_id, None)]
+
+
+def test_return_started_by_reload_event(env):
+    """D-03: activated 이벤트 없이 discarded:false 변경만 와도 복귀 측정을 시작한다."""
+    env.tab(ids=(5,))
+    r = env.ex.execute(dec(ActionKind.DISCARD_TAB, "tab:a.com"))
+    ms = int(r.ts * 1000)
+    env.ex.on_tab_event({"event": "updated", "tab_id": 105, "change": {"discarded": False},
+                         "ts": ms + 10_000})
+    env.ex.on_tab_event({"event": "updated", "tab_id": 105, "change": {"status": "complete"},
+                         "ts": ms + 10_800})
+    env.ex.tick(r.ts + 12)
+    assert env.rows("SELECT latency_ms, within_30s FROM returns") == [(800.0, 1)]
