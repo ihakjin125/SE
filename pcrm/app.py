@@ -3,7 +3,7 @@
 - 수집·식별·기록은 2초마다, 판단·실행은 10초마다 또는 묶음 전환 시 (FR-12)
 - 실행 모드 A(판단만 기록)·B(고정 규칙)·C(개인화)를 같은 코드로 돌린다 (FR-29, NFR-07)
 - 정책 엔진·실행기가 없으면 관찰만 한다 (초기 관찰 모드)
-예측기(F3, U-05)는 아직 없으므로 C 모드는 고정 규칙으로 대체되고 결정 이유에 FALLBACK이 남는다 (FR-25).
+예측기(F3, U-05)에 채택된 모델이 없으면 C 모드는 고정 규칙으로 대체되고 결정 이유에 FALLBACK이 남는다 (FR-25).
 """
 from __future__ import annotations
 
@@ -32,11 +32,12 @@ class Controller:
                  record_interval: float = config.RECORD_INTERVAL_S,
                  engine: PolicyEngine | None = None,
                  executor: ActionExecutor | None = None,
-                 predict: Callable[[list], dict | None] | None = None,
+                 predictor=None,
                  run_id: int | None = None) -> None:
         self.collector, self.registry, self.store = collector, registry, store
         self.engine, self.executor = engine, executor
-        self._predict = predict
+        self.predictor = predictor
+        self.prediction = None
         self._tab_state = tab_state
         self._clock = clock
         self._record_interval = record_interval
@@ -59,6 +60,9 @@ class Controller:
         if res.new_targets:
             self.store.add_targets(res.new_targets, snap.ts)
         self.store.record_usage(res.events)
+        if self.predictor:
+            self.predictor.observe(res.events)
+            self.predictor.maybe_retrain_async(snap.ts)
         if self.executor:
             self.executor.on_usage_events(res.events)
             self.executor.tick(snap.ts)
@@ -89,13 +93,18 @@ class Controller:
 
     def _evaluate(self, snap: Snapshot, res: RegistryResult, tabs: TabState) -> None:
         self._sync_protections()
-        p = None
-        if self._predict and self.engine.mode == RunMode.C_PERSONAL:
+        p, grace = None, {}
+        if self.predictor:                  # A·B 모드에서도 예측값을 남겨 C와 비교할 수 있게 함
             try:
-                p = self._predict(res.targets)
+                self.prediction = self.predictor.predict(res.targets, snap.ts, snap.mem_pct)
+                p = self.prediction.p
+                if self.engine.mode == RunMode.C_PERSONAL and p is not None:
+                    grace = self.predictor.grace(
+                        [t.key for t in res.targets if t.protection == Protection.ALLOWED])
             except Exception:
                 log.exception("predict failed → FALLBACK")
-        ctx = EvalContext(snap, res.targets, p, tabs.connected,
+                p = None
+        ctx = EvalContext(snap, res.targets, p, tabs.connected, grace=grace,
                           regrow_ratio=self.store.regrow_ratio)
         decisions = self.engine.evaluate(ctx)
         if self.engine.mode == RunMode.A_OBSERVE:
@@ -149,6 +158,12 @@ class Controller:
                          "audible": t.audible, "discarded": t.discarded}
                         for t in res.targets if t.control.value in ("OK", "BROWSER")],
             "recent": self.recent,
+            "prediction": None if not self.prediction else {
+                "mode": self.prediction.mode, "version": self.prediction.model_version,
+                "p": {k: v for k, v in (self.prediction.p or {}).items()
+                      if k in allowed or k.startswith("tab:")}},
+            "model": None if not getattr(self.predictor, "last_report", None) else
+                self.predictor.last_report.reason,
         }
 
     def run(self, stop: threading.Event, interval: float = config.COLLECT_INTERVAL_S,

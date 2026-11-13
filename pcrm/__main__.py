@@ -6,6 +6,7 @@ python -m pcrm stop           백그라운드 실행 종료
 python -m pcrm targets        관리 대상과 보호·허용 상태
 python -m pcrm allow KEY...   조절 허용 / protect KEY... 보호
 python -m pcrm actions        최근 조치 이력
+python -m pcrm train          재사용 예측 모델 학습·평가
 python -m pcrm status         현재 상태와 쌓인 기록 수
 python -m pcrm install-host   Edge 연결 프로그램 등록 (최초 1회)
 python -m pcrm reset          사용 이력 초기화 (NFR-04)
@@ -86,8 +87,11 @@ def cmd_run(args: argparse.Namespace) -> int:
     bridge.start()
     if r := executor.restore_all("시작 시 복구"):          # 지난번 비정상 종료 대비 (FR-17)
         log.info("restored priorities from ledger: %s", r.after)
+    from pcrm.predict.predictor import ReusePredictor
+    predictor = ReusePredictor(store, config.data_dir() / "model.json")
     ctl = Controller(ResourceCollector(source), registry, store, bridge.state,
-                     engine=PolicyEngine(mode=mode), executor=executor, run_id=run_id)
+                     engine=PolicyEngine(mode=mode), executor=executor, run_id=run_id,
+                     predictor=predictor)
     stop = threading.Event()
 
     def watch_stop() -> None:   # `python -m pcrm stop`이 만든 파일을 보면 정상 종료
@@ -264,6 +268,59 @@ def cmd_actions(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_train(args: argparse.Namespace) -> int:
+    """지금까지 쌓인 사용 기록으로 재사용 예측 모델을 학습·평가한다 (FR-24)."""
+    from pcrm.predict.features import FEATURES
+    from pcrm.predict.labeler import build_samples
+    from pcrm.predict.predictor import HISTORY_DAYS, ReusePredictor
+    from pcrm.store.db import Store
+    store = Store(config.db_path())
+    try:
+        pred = ReusePredictor(store, config.data_dir() / "model.json")
+        now = time.time()
+        samples = build_samples(pred.history.copy(),
+                                store.heartbeats(now - HISTORY_DAYS * 86400), now)
+        lab = [s for s in samples if s.label is not None]
+        print(f"사용 이벤트 {sum(len(v) for v in pred.history.act.values())}회 활성화, "
+              f"대상 {len(pred.history.keys())}개")
+        print(f"학습 표본 {len(lab)}개 (정답=5분 내 재사용 {sum(s.label for s in lab)}개), "
+              f"정답 미확정 {len(samples) - len(lab)}개")
+        by_key: dict[str, list[int]] = {}
+        for s in lab:
+            by_key.setdefault(s.target_key, []).append(s.label)
+        print("표본이 많은 대상 (표본 수, 5분 내 재사용 비율):")
+        for k, ys in sorted(by_key.items(), key=lambda kv: -len(kv[1]))[:12]:
+            print(f"  {k:40} {len(ys):6}  {sum(ys) / len(ys):5.1%}")
+        rep = pred.retrain()
+        store.flush()
+        print()
+        print(f"결과: {rep.mode} — {rep.reason}")
+        print(f"  학습 {rep.n_train} / 시험 {rep.n_test}, 정밀도 {rep.precision}, "
+              f"재현율 {rep.recall}, F1 {rep.f1} (고정 규칙 기준선 F1 {rep.baseline_f1})")
+        if rep.coefficients:
+            print("  계수 (표준화 후, +면 재사용 확률을 높임):")
+            for f in FEATURES:
+                print(f"    {f:16} {rep.coefficients[f]:+.3f}")
+        if pred.model is not None:
+            st = None
+            try:
+                st = json.loads(config.status_path().read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                pass
+            if st:
+                from pcrm.model import Kind, Target
+                ts = [Target(t["key"], Kind.TAB if t["key"].startswith("tab:") else Kind.APP,
+                             t["key"]) for t in st.get("targets", [])]
+                p = pred.predict(ts, now, st.get("mem_pct", 70)).p or {}
+                print("\n지금 시점 5분 내 재사용 확률 (상위·하위):")
+                ranked = sorted(p.items(), key=lambda kv: -kv[1])
+                for k, v in ranked[:8] + [("...", None)] + ranked[-5:]:
+                    print(f"  {k:40} {'' if v is None else f'{v:6.1%}'}")
+    finally:
+        store.close()
+    return 0
+
+
 def cmd_install_host(args: argparse.Namespace) -> int:
     from pcrm.bridge.install import install
     for line in install():
@@ -296,7 +353,7 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--quiet", action="store_true", help="콘솔 출력 없이 실행")
         p.add_argument("--enter-to-stop", action="store_true", help="Enter를 누르면 종료")
         p.set_defaults(fn=cmd_start if name == "start" else cmd_run)
-    for name, fn in (("stop", cmd_stop), ("status", cmd_status),
+    for name, fn in (("stop", cmd_stop), ("status", cmd_status), ("train", cmd_train),
                      ("install-host", cmd_install_host), ("reset", cmd_reset)):
         sub.add_parser(name).set_defaults(fn=fn)
     p = sub.add_parser("targets"); p.add_argument("--all", action="store_true")

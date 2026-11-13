@@ -101,3 +101,36 @@ def test_shutdown_restores_priority(rig_b):
     assert rig_b.proc.prio.get(10) == 0x4000
     rig_b.ctl.shutdown()
     assert rig_b.proc.prio.get(10) == 0x20
+
+
+class FakePredictor:
+    def __init__(self, p):
+        self.p, self.events = p, []
+
+    def observe(self, events):
+        self.events += events
+
+    def maybe_retrain_async(self, now):
+        pass
+
+    def predict(self, targets, now, mem):
+        from pcrm.predict.predictor import Prediction
+        return Prediction(dict(self.p), "MODEL", 1)
+
+    def grace(self, keys):
+        return {k: 1.0 for k in keys}
+
+
+def test_mode_c_uses_prediction(tmp_path):
+    """FR-21, FR-22: 모드 C는 예측 확률이 높은 탭은 오래 비활성이어도 내리지 않는다."""
+    r = Rig(tmp_path, RunMode.C_PERSONAL)
+    r.tabstate = tabs(tab(1, "news.com"), tab(2, "docs.com"), tab(3, "mail.com", active=True))
+    r.ctl.predictor = FakePredictor({"tab:news.com": 0.9, "tab:docs.com": 0.02})
+    r.steps(1)
+    r.allow("tab:news.com"); r.allow("tab:docs.com")
+    r.steps(1000)
+    assert [c["tab_id"] for c in r.sent] == [2]
+    reason = r.store._query("SELECT reason, p_reuse FROM actions")[0]
+    assert "[MODEL]" in reason[0] and reason[1] == 0.02
+    assert r.ctl.status()["prediction"]["mode"] == "MODEL"
+    r.store.close()

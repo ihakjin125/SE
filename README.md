@@ -9,7 +9,7 @@
 | 기술 검증 (WBS 2.1·2.2) | Windows API·Edge 연동 확인 → `docs/spike_report.md` | 완료 |
 | 관찰 (WBS 3.1·3.2·3.3) | 자원 수집, 앱·탭 식별, 사용 이력 기록 | 구현 |
 | 정책·실행 (WBS 3.4) | 상태 머신, 보호 검사, 탭 내리기·작업 집합·우선순위, 효과·복귀 측정, A·B·C 모드 | 구현 |
-| 예측·개인화 (WBS 4.x) | 로지스틱 회귀, 유예 배수 | 예정 |
+| 예측·개인화 (WBS 4.x) | 사용 이벤트 재생 학습, 로지스틱 회귀, 유예 배수, `python -m pcrm train` | 구현 |
 | 화면 (WBS 3.5) | 실시간·묶음 설정·비교 대시보드 | 예정 |
 
 설계와 달라진 점은 `docs/design_changes.md`, 발견한 결함은 `docs/defects.md`에 기록한다.
@@ -36,6 +36,7 @@
 | `pcrm/platform/` | Windows API 접근 (정보 은닉) |
 | `pcrm/control/policy.py` | C-05 정책 엔진 (U-03) |
 | `pcrm/control/executor.py` | C-06 조치 실행기 (U-04) |
+| `pcrm/predict/` | C-07 재사용 예측기 (U-05) |
 | `pcrm/app.py` | 제어 루프 (수집 → 식별 → 판단 → 실행 → 기록) |
 | `tests/` | 단위 시험 (UT-xx-x). `python -m pytest` |
 | `spikes/` | 기술 검증 코드와 결과 |

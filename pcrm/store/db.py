@@ -223,6 +223,33 @@ class Store:
             "SELECT target_key, MAX(ts) FROM usage_events "
             "WHERE event IN ('ACTIVATE', 'DEACTIVATE') GROUP BY target_key"))
 
+    # ---- 예측기 (U-05) ----
+    def usage_events(self, since: float) -> list[tuple[float, str, str]]:
+        return self._query("SELECT ts, target_key, event FROM usage_events WHERE ts>=? "
+                           "ORDER BY ts", (since,))
+
+    def heartbeats(self, since: float) -> list[tuple[float, float]]:
+        return self._query("SELECT ts, mem_pct FROM resource_samples WHERE ts>=? ORDER BY ts",
+                           (since,))
+
+    def action_return_counts(self, since: float) -> dict[str, tuple[int, int]]:
+        """대상별 (실행된 제한 조치 수, 그중 30초 안에 돌아온 수) — 개인화 유예 배수용."""
+        rows = self._query(
+            "SELECT a.target_key, COUNT(*), COALESCE(SUM(r.within_30s), 0) FROM actions a "
+            "LEFT JOIN returns r ON a.action_id = r.action_id "
+            "WHERE a.ts>=? AND a.status IN ('OK','PARTIAL') AND a.kind != 'RESTORE_PRIO' "
+            "GROUP BY a.target_key", (since,))
+        return {k: (n, e) for k, n, e in rows}
+
+    def next_model_version(self) -> int:
+        return self._query("SELECT COALESCE(MAX(version), 0) + 1 FROM model_versions")[0][0]
+
+    def record_model(self, version: int, ts: float, rep) -> None:
+        row = (version, ts, rep.n_train + rep.n_test, rep.precision, rep.recall, rep.f1,
+               ("ACCEPTED " if rep.accepted else "REJECTED ") + rep.mode)
+        self._submit(lambda c: c.execute(
+            "INSERT OR REPLACE INTO model_versions VALUES (?,?,?,?,?,?,?)", row))
+
     def first_ts(self) -> float | None:
         return self._query("SELECT MIN(ts) FROM resource_samples")[0][0]
 
