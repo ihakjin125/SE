@@ -150,6 +150,9 @@ class PolicyEngine:
         self._last_trim: dict[str, float] = {}
         self._lowered: set[str] = set()
         self.unexecuted: list[Decision] = []      # 모드 A에서 실행하지 않은 결정 (비교용 기록)
+        # 모드 A의 가상 실행: 실제로는 내리지 않으므로, 사용자가 돌아오기 전까지는
+        # 이미 정리한 것으로 보고 같은 결정을 반복하지 않는다 (D-01)
+        self._virtual: dict[str, float] = {}      # target_key → 결정 당시 비활성 시간
         self.bundle_switch_pending = False
 
     @property
@@ -183,9 +186,14 @@ class PolicyEngine:
         def grace(t: Target) -> float:
             return ctx.grace.get(t.key, 1.0) if use_p else 1.0
 
+        if self.mode == RunMode.A_OBSERVE:
+            for t in ctx.targets:
+                if t.key in self._virtual and (t.active or t.idle_s < self._virtual[t.key]):
+                    del self._virtual[t.key]       # 사용자가 돌아옴 → 가상 정리 해제
         eligible = [t for t in ctx.targets
                     if t.protection == Protection.ALLOWED and t.control == Control.OK
-                    and not t.active and not t.audible and not t.pinned]      # FR-11, NFR-03
+                    and not t.active and not t.audible and not t.pinned
+                    and t.key not in self._virtual]                           # FR-11, NFR-03
         decisions: list[Decision] = []
 
         # (1) 탭 내용 내리기 — 확장이 연결되어 있을 때만 (FR-15, FR-18)
@@ -245,6 +253,10 @@ class PolicyEngine:
                 self._lowered.discard(key)
 
         if self.mode == RunMode.A_OBSERVE:
+            by_key = {t.key: t for t in ctx.targets}
+            for d in decisions:
+                if d.kind in (ActionKind.DISCARD_TAB, ActionKind.TRIM_WS):
+                    self._virtual[d.target_key] = by_key[d.target_key].idle_s
             self.unexecuted = decisions
             return []
         return decisions

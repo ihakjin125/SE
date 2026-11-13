@@ -8,3 +8,5 @@ logs/install_host.txt
 .pytest_cache/
 logs/targets.txt
 logs/apply.txt
+logs/before_b.txt
+logs/after_b.txt

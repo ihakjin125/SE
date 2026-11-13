@@ -12,7 +12,7 @@
 | 예측·개인화 (WBS 4.x) | 로지스틱 회귀, 유예 배수 | 예정 |
 | 화면 (WBS 3.5) | 실시간·묶음 설정·비교 대시보드 | 예정 |
 
-설계와 달라진 점은 `docs/design_changes.md`에 기록한다.
+설계와 달라진 점은 `docs/design_changes.md`, 발견한 결함은 `docs/defects.md`에 기록한다.
 
 ## 사용법 (Windows 11, Python 3.11)
 

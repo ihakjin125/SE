@@ -193,3 +193,17 @@ def test_personal_grace_delays():
     assert c.evaluate(ctx(snap(ts=1000), [t], {"tab:a": 0.01}, grace={"tab:a": 2.0})) == []
     t = tab("tab:a", 3600)
     assert len(c.evaluate(ctx(snap(ts=2000), [t], {"tab:a": 0.01}, grace={"tab:a": 2.0}))) == 1
+
+
+def test_mode_a_no_repeated_decision():
+    """D-01 회귀 시험: 모드 A는 같은 탭에 대한 결정을 반복하지 않고, 사용자가 돌아온 뒤에만 다시 판단한다."""
+    e = PolicyEngine(mode=RunMode.A_OBSERVE)
+    run_mem(e, [90, 90])
+    n = 0
+    for i in range(30):                                   # 5분 동안 10초마다
+        e.evaluate(ctx(snap(mem=90, ts=100 + i * 10), [tab("tab:a", 1000 + i * 10)]))
+        n += len(e.unexecuted)
+    assert n == 1
+    e.evaluate(ctx(snap(mem=90, ts=500), [tab("tab:a", 0, active=True)]))   # 사용자 복귀
+    e.evaluate(ctx(snap(mem=90, ts=1000), [tab("tab:a", 400)]))
+    assert [d.target_key for d in e.unexecuted] == ["tab:a"]
