@@ -53,9 +53,16 @@ class ReusePredictor:
         if self.model is None:
             return Prediction(None, "FALLBACK", None)
         with self._lock:
-            p = {t.key: round(self.model.predict_proba(features(self.history, t.key, now, mem_pct)),
-                              4) for t in targets}
+            p = {t.key: self._p(t.key, now, mem_pct) for t in targets}
         return Prediction(p, "MODEL", self.model.version)
+
+    def _p(self, key: str, now: float, mem_pct: float) -> float:
+        h = self.history
+        if not h.is_active(key, now) and h.uses(key, now, HISTORY_DAYS * DAY) == 0:
+            # 학습 표본과 같은 규칙: 14일 동안 한 번도 쓰지 않은 대상은 모델이 본 적 없는
+            # 입력이므로 외삽하지 않고 0으로 둔다 (D-04)
+            return 0.0
+        return round(self.model.predict_proba(features(h, key, now, mem_pct)), 4)
 
     def grace(self, keys: list[str]) -> dict[str, float]:
         counts = self.store.action_return_counts(self._clock() - HISTORY_DAYS * DAY)

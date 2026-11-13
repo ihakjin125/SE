@@ -172,3 +172,17 @@ def test_dc17_threshold_from_train_and_no_hour_under_7days():
     i, j = FEATURES.index("hour_sin"), FEATURES.index("hour_cos")
     assert model.coef[i] == 0.0 and model.coef[j] == 0.0
     assert 0.0 < model.threshold < 1.0
+
+
+def test_d04_never_used_target_not_extrapolated(tmp_path):
+    """D-04 회귀 시험: 사용 기록이 없는 백그라운드 앱은 비활성 0초로 계산돼 p≈1이 되던 문제."""
+    h, hb = synthetic_history()
+    _, model = train_and_evaluate(build_samples(h, hb, now=T0 + 10 * 86400), None, 1)
+    model.save(tmp_path / "model.json")
+    store = Store(tmp_path / "d.db")
+    pred = ReusePredictor(store, tmp_path / "model.json", clock=lambda: T0 + 3 * 86400)
+    pred.history = h
+    out = pred.predict([Target("app:onedrive.exe", Kind.APP, "o"),
+                        Target("tab:mail", Kind.TAB, "m")], T0 + 2 * 86400 + 12 * 3600, 60)
+    assert out.p["app:onedrive.exe"] == 0.0 and out.p["tab:mail"] > 0.0
+    store.close()
