@@ -207,6 +207,111 @@ class Store:
     def next_run_id(self) -> int:
         return self._query("SELECT COALESCE(MAX(run_id), 0) + 1 FROM runs")[0][0]
 
+    # ---- 작업 묶음 (FR-07, FR-10) ----
+    def create_bundle(self, name: str) -> int:
+        self._submit(lambda c: c.execute("INSERT OR IGNORE INTO bundles(name) VALUES (?)",
+                                         (name,)))
+        self.flush()
+        return self._query("SELECT bundle_id FROM bundles WHERE name=?", (name,))[0][0]
+
+    def rename_bundle(self, bundle_id: int, name: str) -> None:
+        self._submit(lambda c: c.execute("UPDATE bundles SET name=? WHERE bundle_id=?",
+                                         (name, bundle_id)))
+
+    def delete_bundle(self, bundle_id: int) -> None:
+        def run(c: sqlite3.Connection) -> None:
+            c.execute("DELETE FROM bundle_members WHERE bundle_id=?", (bundle_id,))
+            c.execute("DELETE FROM bundles WHERE bundle_id=?", (bundle_id,))
+        self._submit(run)
+        if self.active_bundle() == bundle_id:
+            self.set_active_bundle(None)
+
+    def set_bundle_members(self, bundle_id: int, keys: list[str]) -> None:
+        def run(c: sqlite3.Connection) -> None:
+            c.execute("DELETE FROM bundle_members WHERE bundle_id=?", (bundle_id,))
+            c.executemany("INSERT INTO bundle_members VALUES (?,?)",
+                          [(bundle_id, k) for k in sorted(set(keys))])
+        self._submit(run)
+
+    def bundles(self) -> list[tuple[int, str, list[str]]]:
+        rows = self._query("SELECT b.bundle_id, b.name, m.target_key FROM bundles b LEFT JOIN "
+                           "bundle_members m ON b.bundle_id = m.bundle_id ORDER BY b.name, 3")
+        out: dict[int, tuple[int, str, list[str]]] = {}
+        for bid, name, key in rows:
+            out.setdefault(bid, (bid, name, []))
+            if key:
+                out[bid][2].append(key)
+        return list(out.values())
+
+    def active_bundle(self) -> int | None:
+        v = self.meta("active_bundle")
+        return int(v) if v and v != "null" else None
+
+    def set_active_bundle(self, bundle_id: int | None) -> None:
+        self.set_meta("active_bundle", "null" if bundle_id is None else str(bundle_id))
+
+    def active_bundle_members(self) -> frozenset[str]:
+        bid = self.active_bundle()
+        if bid is None:
+            return frozenset()
+        return frozenset(k for (k,) in self._query(
+            "SELECT target_key FROM bundle_members WHERE bundle_id=?", (bid,)))
+
+    # ---- 화면용 조회 (FR-28, FR-30) ----
+    def targets_table(self) -> list[tuple[str, str, str, str, float]]:
+        return self._query("SELECT target_key, kind, display_name, protection, first_seen "
+                           "FROM targets ORDER BY kind, target_key")
+
+    def resource_series(self, since: float, run_id: int | None = None) -> list[tuple]:
+        if run_id is None:
+            return self._query("SELECT ts, cpu_pct, mem_pct, mem_state FROM resource_samples "
+                               "WHERE ts>=? ORDER BY ts", (since,))
+        return self._query("SELECT ts, cpu_pct, mem_pct, mem_state FROM resource_samples "
+                           "WHERE run_id=? ORDER BY ts", (run_id,))
+
+    def actions_between(self, since: float, until: float, limit: int = 500) -> list[tuple]:
+        return self._query(
+            "SELECT a.action_id, a.ts, a.run_id, a.target_key, a.kind, a.state, a.status, "
+            "a.reason, a.p_reuse, r.latency_ms, r.within_30s FROM actions a "
+            "LEFT JOIN returns r ON a.action_id = r.action_id "
+            "WHERE a.ts>=? AND a.ts<=? ORDER BY a.ts DESC LIMIT ?", (since, until, limit))
+
+    def run_summaries(self) -> list[dict]:
+        """FR-30: 시험별 자원·조치·복귀 지표. A의 판단(UNEXECUTED)은 조치 수와 따로 센다."""
+        runs = self._query("SELECT run_id, mode, scenario, started, ended FROM runs "
+                           "ORDER BY run_id DESC")
+        out = []
+        for run_id, mode, scen, started, ended in runs:
+            end = ended or self._query("SELECT MAX(ts) FROM resource_samples WHERE run_id=?",
+                                       (run_id,))[0][0] or started
+            res = self._query("SELECT AVG(mem_pct), MAX(mem_pct), AVG(cpu_pct), COUNT(*), "
+                              "SUM(mem_state='CRITICAL') FROM resource_samples WHERE run_id=?",
+                              (run_id,))[0]
+            act = self._query(
+                "SELECT SUM(status IN ('OK','PARTIAL') AND kind!='RESTORE_PRIO'), "
+                "SUM(status='UNEXECUTED' AND kind!='RESTORE_PRIO'), "
+                "SUM(status NOT IN ('OK','PARTIAL','UNEXECUTED')) "
+                "FROM actions WHERE run_id=?", (run_id,))[0]
+            ret = self._query(
+                "SELECT COUNT(r.action_id), SUM(r.within_30s), AVG(r.latency_ms) "
+                "FROM returns r JOIN actions a ON a.action_id = r.action_id WHERE a.run_id=?",
+                (run_id,))[0]
+            out.append({
+                "run_id": run_id, "mode": mode, "scenario": scen, "started": started,
+                "ended": ended, "hours": round(((end or started) - started) / 3600, 2),
+                "mem_avg": round(res[0], 1) if res[0] is not None else None,
+                "mem_max": res[1], "cpu_avg": round(res[2], 1) if res[2] is not None else None,
+                "critical_ratio": round(res[4] / res[3], 3) if res[3] else None,
+                "executed": act[0] or 0, "decided_only": act[1] or 0, "failed": act[2] or 0,
+                "returns": ret[0] or 0, "returns_30s": ret[1] or 0,
+                "latency_ms_avg": round(ret[2], 1) if ret[2] is not None else None,
+            })
+        return out
+
+    def model_history(self) -> list[tuple]:
+        return self._query("SELECT version, trained_at, n_samples, precision, recall, f1, mode "
+                           "FROM model_versions ORDER BY version DESC")
+
     # ---- 조회 ----
     def counts(self) -> dict[str, int]:
         tables = ["targets", "usage_events", "resource_samples", "actions", "samples"]

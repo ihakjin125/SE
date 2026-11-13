@@ -88,6 +88,7 @@ class EvalContext:
     tabs_available: bool
     grace: dict[str, float] = field(default_factory=dict)        # 개인화 유예 배수 (U-05)
     regrow_ratio: Callable[[str], float] = lambda key: 0.0        # 최근 작업 집합 재증가율
+    bundle: frozenset[str] = frozenset()      # 적용 중인 작업 묶음 구성원: 함께 유지 (FR-07)
 
 
 @dataclass(frozen=True)
@@ -193,7 +194,7 @@ class PolicyEngine:
         eligible = [t for t in ctx.targets
                     if t.protection == Protection.ALLOWED and t.control == Control.OK
                     and not t.active and not t.audible and not t.pinned
-                    and t.key not in self._virtual]                           # FR-11, NFR-03
+                    and t.key not in self._virtual and t.key not in ctx.bundle]  # FR-07, FR-11
         decisions: list[Decision] = []
 
         # (1) 탭 내용 내리기 — 확장이 연결되어 있을 때만 (FR-15, FR-18)
@@ -247,7 +248,8 @@ class PolicyEngine:
                 continue
             why = ("CPU NORMAL" if self.sm.cpu == CpuState.NORMAL else
                    "보호로 전환" if t.protection == Protection.PROTECTED else
-                   "사용자 복귀" if t.active else None)
+                   "사용자 복귀" if t.active else
+                   "작업 묶음 적용" if t.key in ctx.bundle else None)
             if why:                              # 복구는 보호 여부와 무관하게 허용
                 decisions.append(Decision(ActionKind.RESTORE_PRIO, key, why, state))
                 self._lowered.discard(key)

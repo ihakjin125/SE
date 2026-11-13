@@ -48,6 +48,7 @@ class Controller:
         self.cycles = 0
         self.slow_cycles = 0
         self.recent: list[dict] = []       # 최근 결정 (화면·상태 표시용)
+        self.bundle_keys: frozenset[str] = frozenset()   # 적용 중인 작업 묶음 (FR-07, FR-10)
 
     @property
     def mode(self) -> str:
@@ -96,7 +97,8 @@ class Controller:
         p, grace = None, {}
         if self.predictor:                  # A·B 모드에서도 예측값을 남겨 C와 비교할 수 있게 함
             try:
-                self.prediction = self.predictor.predict(res.targets, snap.ts, snap.mem_pct)
+                self.prediction = self.predictor.predict(res.targets, snap.ts, snap.mem_pct,
+                                                         self.bundle_keys)
                 p = self.prediction.p
                 if self.engine.mode == RunMode.C_PERSONAL and p is not None:
                     grace = self.predictor.grace(
@@ -105,7 +107,7 @@ class Controller:
                 log.exception("predict failed → FALLBACK")
                 p = None
         ctx = EvalContext(snap, res.targets, p, tabs.connected, grace=grace,
-                          regrow_ratio=self.store.regrow_ratio)
+                          regrow_ratio=self.store.regrow_ratio, bundle=self.bundle_keys)
         decisions = self.engine.evaluate(ctx)
         if self.engine.mode == RunMode.A_OBSERVE:
             for d in self.engine.unexecuted:
@@ -155,7 +157,9 @@ class Controller:
             "targets": [{"key": t.key, "mb": round(t.ws_bytes / 2**20),
                          "cpu": t.cpu_pct, "idle_s": t.idle_s, "control": t.control.value,
                          "protection": t.protection.value, "active": t.active,
-                         "audible": t.audible, "discarded": t.discarded}
+                         "audible": t.audible, "discarded": t.discarded,
+                         "in_bundle": t.key in self.bundle_keys,
+                         "p": (self.prediction.p or {}).get(t.key) if self.prediction else None}
                         for t in res.targets if t.control.value in ("OK", "BROWSER")],
             "recent": self.recent,
             "prediction": None if not self.prediction else {

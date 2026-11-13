@@ -1,5 +1,6 @@
 """명령줄 진입점.
 
+python -m pcrm gui            관리 화면 (실시간 상태·작업 묶음·기록 비교)
 python -m pcrm run [--mode A|B|C]     이 창에서 실행 (Ctrl+C로 종료). observe는 run의 별칭
 python -m pcrm start [--mode A|B|C]   창 없이 백그라운드로 실행 (기본 A: 판단만 기록)
 python -m pcrm stop           백그라운드 실행 종료
@@ -49,55 +50,41 @@ def _running_pid() -> int | None:
         cmd = " ".join(psutil.Process(pid).cmdline())
     except psutil.Error:
         return None
-    return pid if "pcrm" in cmd and (" run" in cmd or "observe" in cmd) else None
+    return pid if "pcrm" in cmd and any(w in cmd for w in (" run", "observe", " gui")) else None
+
+
+def _claim_instance() -> bool:
+    if (pid := _running_pid()) and pid != os.getpid():
+        print(f"이미 실행 중입니다 (pid {pid}).")
+        return False
+    config.pid_path().write_text(str(os.getpid()))
+    (config.data_dir() / "observer.stop").unlink(missing_ok=True)
+    return True
+
+
+def _release_instance() -> None:
+    (config.data_dir() / "observer.stop").unlink(missing_ok=True)
+    config.pid_path().unlink(missing_ok=True)
 
 
 def cmd_run(args: argparse.Namespace) -> int:
-    from pcrm.app import Controller, write_status
-    from pcrm.bridge.server import BridgeServer, load_or_create_key
-    from pcrm.control.executor import ActionExecutor
-    from pcrm.control.policy import PolicyEngine, RunMode
-    from pcrm.observe.collector import ResourceCollector
-    from pcrm.observe.registry import TargetRegistry
-    from pcrm.platform.win_control import WindowsProcessControl
-    from pcrm.platform.win_procs import WindowsSource
-    from pcrm.store.db import Store
+    from pcrm.app import write_status
+    from pcrm.control.policy import RunMode
+    from pcrm.runtime import Runtime
 
     console = sys.stdout is not None and not args.quiet
     _setup_logging(console)
     log = logging.getLogger("pcrm")
-    if (pid := _running_pid()) and pid != os.getpid():
-        print(f"이미 실행 중입니다 (pid {pid}).")
+    if not _claim_instance():
         return 1
-    config.pid_path().write_text(str(os.getpid()))
+    rt = Runtime.for_windows()
+    run_id = rt.switch(RunMode(args.mode), args.scenario)
     stop_file = config.data_dir() / "observer.stop"
-    stop_file.unlink(missing_ok=True)
-
-    mode = RunMode(args.mode)
-    store = Store(config.db_path())
-    run_id = store.next_run_id()
-    store.start_run(run_id, mode.value, args.scenario, time.time())
-    registry = TargetRegistry(store.protections(), self_pids={os.getpid()},
-                              last_active=store.last_active_times())
-    bridge = BridgeServer(config.PIPE_ADDRESS, load_or_create_key(config.key_path()))
-    source = WindowsSource()
-    executor = ActionExecutor(registry.lookup, WindowsProcessControl(), bridge.send, store,
-                              time.time, avail_mb=lambda: source.system()[2], run_id=run_id)
-    bridge.on_event = executor.on_tab_event
-    bridge.start()
-    if r := executor.restore_all("시작 시 복구"):          # 지난번 비정상 종료 대비 (FR-17)
-        log.info("restored priorities from ledger: %s", r.after)
-    from pcrm.predict.predictor import ReusePredictor
-    predictor = ReusePredictor(store, config.data_dir() / "model.json")
-    ctl = Controller(ResourceCollector(source), registry, store, bridge.state,
-                     engine=PolicyEngine(mode=mode), executor=executor, run_id=run_id,
-                     predictor=predictor)
-    stop = threading.Event()
 
     def watch_stop() -> None:   # `python -m pcrm stop`이 만든 파일을 보면 정상 종료
-        while not stop.wait(1):
+        while not rt.stop_event.wait(1):
             if stop_file.exists():
-                stop.set()
+                rt.stop_event.set()
     threading.Thread(target=watch_stop, daemon=True).start()
     if args.enter_to_stop:   # bat 안에서 Ctrl+C를 쓰면 bat 자체가 끝나므로 Enter로 종료
         def wait_enter() -> None:
@@ -105,7 +92,7 @@ def cmd_run(args: argparse.Namespace) -> int:
                 input()
             except EOFError:
                 return
-            stop.set()
+            rt.stop_event.set()
         threading.Thread(target=wait_enter, daemon=True).start()
 
     def on_status(st: dict) -> None:
@@ -118,27 +105,40 @@ def cmd_run(args: argparse.Namespace) -> int:
             for r in st["recent"]:
                 if r["ts"] > time.time() - 10:
                     print(f"    → {r['kind']} {r['target']} {r['status']}: {r['reason']}")
+    rt.on_status = on_status
 
-    log.info("run start mode=%s run_id=%s pid=%s", mode.value, run_id, os.getpid())
+    log.info("run pid=%s mode=%s run_id=%s", os.getpid(), args.mode, run_id)
     if console:
-        print(f"PCRM 시작 (모드 {mode.value}, 시험 #{run_id}). 허용한 대상만 조절합니다. 종료: Ctrl+C")
+        print(f"PCRM 시작 (모드 {args.mode}, 시험 #{run_id}). 허용한 대상만 조절합니다.")
+    rt.start_loop()
     try:
-        ctl.run(stop, on_status=on_status)
+        while not rt.stop_event.wait(0.5):
+            pass
     except KeyboardInterrupt:
         pass
     finally:
-        stop.set()
-        try:
-            ctl.shutdown()
-        except Exception:
-            log.exception("shutdown restore failed")
-        store.end_run(run_id, time.time())
-        bridge.stop()
-        store.close()
-        stop_file.unlink(missing_ok=True)
-        config.pid_path().unlink(missing_ok=True)
-        log.info("run stop cycles=%d slow=%d", ctl.cycles, ctl.slow_cycles)
+        rt.close()
+        _release_instance()
+        log.info("run stop cycles=%d slow=%d", rt.ctl.cycles, rt.ctl.slow_cycles)
     return 0
+
+
+def cmd_gui(args: argparse.Namespace) -> int:
+    """관리 화면 (C-09). 백그라운드 실행 중이면 넘겨받는다."""
+    _setup_logging(False)
+    if _running_pid():
+        (config.data_dir() / "observer.stop").write_text("stop")
+        for _ in range(30):
+            time.sleep(0.5)
+            if not _running_pid():
+                break
+    if not _claim_instance():
+        return 1
+    try:
+        from pcrm.ui.main import run_gui
+        return run_gui(args.mode)
+    finally:
+        _release_instance()
 
 
 def cmd_start(args: argparse.Namespace) -> int:
@@ -353,6 +353,10 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--quiet", action="store_true", help="콘솔 출력 없이 실행")
         p.add_argument("--enter-to-stop", action="store_true", help="Enter를 누르면 종료")
         p.set_defaults(fn=cmd_start if name == "start" else cmd_run)
+    p = sub.add_parser("gui", help="관리 화면")
+    p.add_argument("--mode", choices=["A", "B", "C", ""], default=None,
+                   help="시작 모드 (생략하면 지난번 모드, 빈 값이면 관찰만)")
+    p.set_defaults(fn=cmd_gui)
     for name, fn in (("stop", cmd_stop), ("status", cmd_status), ("train", cmd_train),
                      ("install-host", cmd_install_host), ("reset", cmd_reset)):
         sub.add_parser(name).set_defaults(fn=fn)

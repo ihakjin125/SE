@@ -113,7 +113,7 @@ class FakePredictor:
     def maybe_retrain_async(self, now):
         pass
 
-    def predict(self, targets, now, mem):
+    def predict(self, targets, now, mem, bundle=frozenset()):
         from pcrm.predict.predictor import Prediction
         return Prediction(dict(self.p), "MODEL", 1)
 
