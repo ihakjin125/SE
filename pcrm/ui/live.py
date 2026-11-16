@@ -33,8 +33,9 @@ class LiveView(QWidget):
 
         # 상단: 관리 시작·중지
         self.mode = QComboBox()
-        for m in ("A", "B", "C"):
+        for m in ("A", "B", "C", "BC"):
             self.mode.addItem(MODE_KO[m], m)
+        self.mode.currentIndexChanged.connect(self._mode_picked)
         self.scenario = QLineEdit("daily"); self.scenario.setMaximumWidth(120)
         self.scenario.setToolTip("시험 시나리오 이름 (A·B·C 비교 때 같은 이름으로 묶임)")
         self.btn_start = QPushButton("관리 시작"); self.btn_stop = QPushButton("관리 중지")
@@ -91,16 +92,24 @@ class LiveView(QWidget):
         model.status_changed.connect(self.refresh)
         model.data_changed.connect(lambda: self.refresh(self.model.status))
 
+    def _mode_picked(self) -> None:
+        cur = self.scenario.text().strip()
+        if self.mode.currentData() == "BC" and cur in ("", "daily"):
+            self.scenario.setText("abtest")
+        elif self.mode.currentData() != "BC" and cur == "abtest":
+            self.scenario.setText("daily")
+
     def _start(self) -> None:
         self.ctl.start(self.mode.currentData(), self.scenario.text().strip())
 
     def refresh(self, st: dict) -> None:
         mode = self.ctl.mode
-        self.running.setText(f"현재: {MODE_KO[mode]}" + (f" · 시험 #{st.get('run_id')}"
-                                                         if mode and st.get("run_id") else ""))
+        alt = " (B·C 교대 중)" if self.ctl.alternating else ""
+        self.running.setText(f"현재: {MODE_KO[mode]}{alt}" + (f" · 시험 #{st.get('run_id')}"
+                                                              if mode and st.get("run_id") else ""))
         self.btn_stop.setEnabled(mode is not None)
         if mode:
-            i = self.mode.findData(mode)
+            i = self.mode.findData("BC" if self.ctl.alternating else mode)
             if i >= 0 and not self.mode.hasFocus():
                 self.mode.setCurrentIndex(i)
         if not st:

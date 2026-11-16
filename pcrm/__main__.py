@@ -321,6 +321,49 @@ def cmd_train(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_report(args: argparse.Namespace) -> int:
+    """수집 현황·시험 비교·모델 기록 요약 (FR-30). 대상 이름은 출력하지 않는다."""
+    from pcrm.store.db import Store
+    store = Store(config.db_path())
+    try:
+        print("== 날짜별 관찰 ==")
+        use = {d: (n, k) for d, n, k in store.usage_by_day()}
+        for d, h, avg, mx in store.observed_by_day():
+            n, k = use.get(d, (0, 0))
+            print(f"  {d}  관찰 {h:4.1f}시간  메모리 평균 {avg:4.1f}% 최대 {mx:4.1f}%  "
+                  f"활성화 {n}회 (대상 {k}개)")
+        print("\n== 시험별 비교 ==")
+        for r in reversed(store.run_summaries()):
+            lat = r["latency_ms_avg"]
+            print(f"  #{r['run_id']:<3} {r['mode']} {r['scenario']:8} "
+                  f"{datetime.fromtimestamp(r['started']):%m-%d %H:%M} {r['hours']:5.1f}h  "
+                  f"메모리 평균 {r['mem_avg']}% 자원부족 {r['critical_ratio']}  "
+                  f"실행 {r['executed']} 판단만 {r['decided_only']} 실패·생략 {r['failed']}  "
+                  f"복귀 {r['returns']} (30초 내 {r['returns_30s']})  "
+                  f"지연 {'-' if lat is None else f'{lat / 1000:.1f}s'}")
+        for scen in store.scenarios():
+            rows = store.mode_comparison(scen)
+            if len(rows) < 2 and scen != "abtest":
+                continue
+            print(f"\n== 방식별 합산: 시나리오 {scen} ==")
+            for g in rows:
+                lat = g["latency_ms_avg"]
+                print(f"  {g['mode']}  구간 {g['runs']}개 {g['hours']:5.1f}h  "
+                      f"메모리 평균 {g['mem_avg']}%  정리 {g['executed'] or g['decided_only']}건 "
+                      f"(시간당 {g['per_hour']})  30초 내 복귀 {g['returns_30s']} "
+                      f"(비율 {g['unnecessary_rate']})  "
+                      f"평균 복귀 지연 {'-' if lat is None else f'{lat / 1000:.1f}s'}")
+        print("\n== 모델 학습 기록 ==")
+        for v, ts, n, p, r, f1, mode in store.model_history():
+            print(f"  v{v:<3} {datetime.fromtimestamp(ts):%m-%d %H:%M}  표본 {n:6}  "
+                  f"P {p:.3f} R {r:.3f} F1 {f1:.3f}  {mode}")
+        print("\n기록 수:", json.dumps(store.counts(), ensure_ascii=False))
+        print("허용 대상 수:", sum(1 for v in store.protections().values() if v.value == "ALLOWED"))
+    finally:
+        store.close()
+    return 0
+
+
 def cmd_install_host(args: argparse.Namespace) -> int:
     from pcrm.bridge.install import install
     for line in install():
@@ -354,10 +397,11 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--enter-to-stop", action="store_true", help="Enter를 누르면 종료")
         p.set_defaults(fn=cmd_start if name == "start" else cmd_run)
     p = sub.add_parser("gui", help="관리 화면")
-    p.add_argument("--mode", choices=["A", "B", "C", ""], default=None,
+    p.add_argument("--mode", choices=["A", "B", "C", "BC", ""], default=None,
                    help="시작 모드 (생략하면 지난번 모드, 빈 값이면 관찰만)")
     p.set_defaults(fn=cmd_gui)
     for name, fn in (("stop", cmd_stop), ("status", cmd_status), ("train", cmd_train),
+                     ("report", cmd_report),
                      ("install-host", cmd_install_host), ("reset", cmd_reset)):
         sub.add_parser(name).set_defaults(fn=fn)
     p = sub.add_parser("targets"); p.add_argument("--all", action="store_true")

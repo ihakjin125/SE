@@ -113,7 +113,7 @@ def run_gui(start_mode: str | None) -> int:
     win, model, ctl = build(rt)
     saved = rt.store.meta("gui_mode")
     mode = start_mode if start_mode is not None else (saved if saved is not None else "A")
-    ctl.start(mode or None, "daily")
+    ctl.start(mode or None, "abtest" if mode == "BC" else "daily")
     rt.start_loop()
     win.show()
     from PySide6.QtCore import QTimer

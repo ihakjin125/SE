@@ -42,6 +42,13 @@ class HistoryView(QWidget):
         rl.addWidget(QLabel("같은 시나리오끼리 비교하세요. 판단만(A)은 실제로 실행하지 않은 결정 수입니다."
                             " '30초 내 복귀'는 정리 직후 다시 쓴 불필요한 정리입니다."))
         rl.addWidget(self.runs)
+        self.scen = QComboBox(); self.scen.currentIndexChanged.connect(lambda *_: self._fill_cmp())
+        self.cmp = table(["방식", "구간", "시간", "평균 메모리", "정리(실행·판단)", "시간당",
+                          "30초 내 복귀", "불필요 정리 비율", "평균 복귀 지연"], 8)
+        self.cmp.setMinimumHeight(120); self.cmp.setMaximumHeight(150)
+        row = QHBoxLayout(); row.addWidget(QLabel("방식별 합산 · 시나리오")); row.addWidget(self.scen)
+        row.addStretch(1)
+        rl.addLayout(row); rl.addWidget(self.cmp)
 
         self.period = QComboBox()
         for label, hours in (("최근 1시간", 1), ("오늘", 24), ("최근 7일", 168), ("전체", None)):
@@ -77,6 +84,26 @@ class HistoryView(QWidget):
 
     def reload(self) -> None:
         self._fill_runs(); self._fill_actions(); self._fill_models()
+        cur = self.scen.currentText()
+        self.scen.blockSignals(True); self.scen.clear()
+        self.scen.addItems(self.model.scenarios())
+        i = self.scen.findText(cur if cur else "abtest")
+        self.scen.setCurrentIndex(max(0, i)); self.scen.blockSignals(False)
+        self._fill_cmp()
+
+    def _fill_cmp(self) -> None:
+        rows = self.model.mode_comparison(self.scen.currentText()) if self.scen.count() else []
+        self.cmp.setRowCount(len(rows))
+        for i, g in enumerate(rows):
+            lat, ur = g["latency_ms_avg"], g["unnecessary_rate"]
+            vals = [g["mode"], str(g["runs"]), f"{g['hours']:.1f}h",
+                    "-" if g["mem_avg"] is None else f"{g['mem_avg']:.1f}%",
+                    str(g["executed"] or g["decided_only"]),
+                    "-" if g["per_hour"] is None else f"{g['per_hour']:.2f}",
+                    str(g["returns_30s"]), "-" if ur is None else f"{ur:.0%}",
+                    "-" if lat is None else f"{lat / 1000:.1f}초"]
+            for j, v in enumerate(vals):
+                self.cmp.setItem(i, j, item(v, Qt.AlignCenter if j == 0 else R))
 
     def _fill_runs(self) -> None:
         runs = self.model.runs()

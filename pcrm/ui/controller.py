@@ -16,7 +16,10 @@ class UiController:
 
     # UC-03 관리 시작·중지 (FR-27, FR-29)
     def start(self, mode: str | None, scenario: str) -> int | None:
-        run_id = self.rt.switch(RunMode(mode) if mode else None, scenario or "daily")
+        if mode == "BC":                       # NFR-07 교대 비교 시험
+            run_id = self.rt.start_alternating(scenario=scenario or "abtest")
+        else:
+            run_id = self.rt.switch(RunMode(mode) if mode else None, scenario or "daily")
         self.rt.store.set_meta("gui_mode", mode or "")
         self.model.push_status(self.rt.ctl.status())
         return run_id
@@ -28,6 +31,10 @@ class UiController:
     def mode(self) -> str | None:
         m = self.rt.mode
         return m.value if m else None
+
+    @property
+    def alternating(self) -> bool:
+        return self.rt.alternate is not None
 
     # UC-02 보호·허용 (FR-08)
     def set_allowed(self, key: str, allowed: bool) -> None:

@@ -308,6 +308,53 @@ class Store:
             })
         return out
 
+    def observed_by_day(self) -> list[tuple[str, int, float, float]]:
+        """날짜별 (관찰 시간(h), 평균 메모리, 최대 메모리). 자원 표본 10초 간격 기준."""
+        return self._query(
+            "SELECT date(ts, 'unixepoch', 'localtime') d, COUNT(*) * 10.0 / 3600, "
+            "AVG(mem_pct), MAX(mem_pct) FROM resource_samples GROUP BY d ORDER BY d")
+
+    def usage_by_day(self) -> list[tuple[str, int, int]]:
+        return self._query(
+            "SELECT date(ts, 'unixepoch', 'localtime') d, SUM(event='ACTIVATE'), "
+            "COUNT(DISTINCT CASE WHEN event='ACTIVATE' THEN target_key END) "
+            "FROM usage_events GROUP BY d ORDER BY d")
+
+    def mode_comparison(self, scenario: str) -> list[dict]:
+        """FR-30, NFR-07: 같은 시나리오의 시험들을 방식별로 합산 (교대 시험의 핵심 지표).
+        unnecessary_rate = 30초 안에 다시 쓴 정리 / 실행한 정리."""
+        groups: dict[str, dict] = {}
+        for r in self.run_summaries():
+            if r["scenario"] != scenario:
+                continue
+            g = groups.setdefault(r["mode"], {"mode": r["mode"], "runs": 0, "hours": 0.0,
+                                              "executed": 0, "decided_only": 0, "returns": 0,
+                                              "returns_30s": 0, "_lat": [], "_mem": []})
+            g["runs"] += 1; g["hours"] += r["hours"]
+            for k in ("executed", "decided_only", "returns", "returns_30s"):
+                g[k] += r[k]
+            if r["latency_ms_avg"] is not None:
+                g["_lat"].append((r["latency_ms_avg"], r["returns"]))
+            if r["mem_avg"] is not None:
+                g["_mem"].append((r["mem_avg"], r["hours"]))
+        out = []
+        for g in sorted(groups.values(), key=lambda g: g["mode"]):
+            lat, mem = g.pop("_lat"), g.pop("_mem")
+            n = sum(w for _, w in lat)
+            g["latency_ms_avg"] = round(sum(v * w for v, w in lat) / n, 1) if n else None
+            h = sum(w for _, w in mem)
+            g["mem_avg"] = round(sum(v * w for v, w in mem) / h, 1) if h else None
+            g["hours"] = round(g["hours"], 2)
+            act = g["executed"] or g["decided_only"]
+            g["per_hour"] = round(act / g["hours"], 2) if g["hours"] else None
+            g["unnecessary_rate"] = round(g["returns_30s"] / g["executed"], 3) \
+                if g["executed"] else None
+            out.append(g)
+        return out
+
+    def scenarios(self) -> list[str]:
+        return [s for (s,) in self._query("SELECT DISTINCT scenario FROM runs ORDER BY started DESC")]
+
     def model_history(self) -> list[tuple]:
         return self._query("SELECT version, trained_at, n_samples, precision, recall, f1, mode "
                            "FROM model_versions ORDER BY version DESC")

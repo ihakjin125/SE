@@ -20,6 +20,7 @@ from pcrm.model import Protection
 from pcrm.store.db import Store
 
 log = logging.getLogger(__name__)
+ALTERNATE_EVERY_S = 3600.0
 
 
 class Runtime:
@@ -36,6 +37,11 @@ class Runtime:
         self.on_status: Callable[[dict], None] | None = None
         self.status_every = config.RECORD_INTERVAL_S      # 화면은 2초로 줄여 실시간 표시
         self.ctl.bundle_keys = self.store.active_bundle_members()
+        # B·C 교대 시험 (NFR-07): 같은 기간에 두 방식을 번갈아 돌려 날짜별 사용 패턴 차이를 줄인다
+        self.alternate: tuple[RunMode, ...] | None = None
+        self.alternate_every_s = ALTERNATE_EVERY_S
+        self._segment_start = 0.0
+        self._scenario = "daily"
 
     @staticmethod
     def for_windows() -> "Runtime":
@@ -60,13 +66,38 @@ class Runtime:
     def mode(self) -> RunMode | None:
         return self.ctl.engine.mode if self.ctl.engine else None
 
+    def start_alternating(self, modes: tuple[RunMode, ...] = (RunMode.B_FIXED,
+                                                              RunMode.C_PERSONAL),
+                          scenario: str = "abtest") -> int | None:
+        """여러 방식을 정해진 간격으로 번갈아 실행한다. 구간마다 별도 시험(run)으로 기록."""
+        with self.lock:
+            self.alternate = modes
+            return self._switch(modes[0], scenario)
+
     def switch(self, mode: RunMode | None, scenario: str = "daily") -> int | None:
         """현재 시험을 끝내고(낮춘 우선순위 복구) 새 모드로 시작한다. None이면 관찰만."""
+        with self.lock:
+            self.alternate = None
+            return self._switch(mode, scenario)
+
+    def _maybe_rotate(self) -> None:
+        if not self.alternate or self.ctl.engine is None:
+            return
+        if self._clock() - self._segment_start < self.alternate_every_s:
+            return
+        i = self.alternate.index(self.ctl.engine.mode) if self.ctl.engine.mode in \
+            self.alternate else -1
+        nxt = self.alternate[(i + 1) % len(self.alternate)]
+        log.info("alternate %s -> %s", self.ctl.engine.mode.value, nxt.value)
+        self._switch(nxt, self._scenario)
+
+    def _switch(self, mode: RunMode | None, scenario: str) -> int | None:
         with self.lock:
             self._end_run()
             if mode is None:
                 return None
             run_id = self.store.next_run_id()
+            self._segment_start, self._scenario = self._clock(), scenario
             self.store.start_run(run_id, mode.value, scenario, self._clock())
             self.store.flush()
             ex = ActionExecutor(self.registry.lookup, self.proc, self.bridge.send, self.store,
@@ -130,6 +161,7 @@ class Runtime:
             t0 = time.monotonic()
             with self.lock:
                 try:
+                    self._maybe_rotate()
                     self.ctl.step()
                 except Exception:
                     log.exception("control step failed")

@@ -11,3 +11,4 @@ logs/apply.txt
 logs/before_b.txt
 logs/after_b.txt
 logs/train*.txt
+logs/report.txt

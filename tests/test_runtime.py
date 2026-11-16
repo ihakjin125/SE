@@ -127,3 +127,23 @@ def test_close_restores_and_stops_bridge(rt):
     rt.switch(RunMode.B_FIXED)
     rt.close()
     assert rt.br.stopped and rt.mode is None
+
+
+def test_alternating_b_c(rt):
+    """NFR-07: B·C 교대 시험은 1시간마다 방식을 바꾸고 구간마다 시험을 따로 기록한다."""
+    steps(rt, 1)
+    rt.start_alternating()
+    assert rt.mode == RunMode.B_FIXED
+    for _ in range(3 * 1800 + 5):                 # 3시간
+        with rt.lock:
+            rt._maybe_rotate()
+            rt.ctl.step()
+        rt.clock.advance(2)
+    rt.store.flush()
+    modes = [r["mode"] for r in reversed(rt.store.run_summaries())]
+    assert modes[:3] == ["B", "C", "B"] and all(r["scenario"] == "abtest"
+                                                for r in rt.store.run_summaries())
+    cmp = {g["mode"]: g for g in rt.store.mode_comparison("abtest")}
+    assert cmp["B"]["runs"] == 2 and cmp["C"]["runs"] >= 1
+    rt.switch(None)
+    assert rt.alternate is None and rt.mode is None

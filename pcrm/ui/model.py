@@ -20,7 +20,7 @@ STATUS_KO = {"OK": "실행", "PARTIAL": "일부 실행", "UNEXECUTED": "판단�
              "GONE": "생략: 종료됨", "DENIED": "실패: 권한", "DISCONNECTED": "실패: Edge 미연결",
              "REFUSED": "거부: 확장", "ERROR": "오류"}
 MODE_KO = {None: "관찰만 (조절 안 함)", "A": "A: 판단만 기록", "B": "B: 고정 규칙",
-           "C": "C: 개인화 (재사용 예측)"}
+           "C": "C: 개인화 (재사용 예측)", "BC": "B·C 교대 (1시간마다, 비교 시험)"}
 HISTORY_POINTS = 300          # 2초 × 300 = 최근 10분
 
 
@@ -67,6 +67,12 @@ class UiModel(QObject):
 
     def actions(self, since: float, until: float | None = None):
         return self.store.actions_between(since, until or time.time())
+
+    def mode_comparison(self, scenario: str):
+        return self.store.mode_comparison(scenario)
+
+    def scenarios(self):
+        return self.store.scenarios()
 
     def run_series(self, run_id: int):
         return self.store.resource_series(0, run_id)
