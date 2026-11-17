@@ -152,6 +152,9 @@ class TargetRegistry:
                                          discarded=True, extra={"tabs": []})
             t.tab_ids += (tab.tab_id,)
             t.extra["tabs"].append(tab)
+            # 창마다 보이는 탭(active)·재생·고정·이미 내린 탭은 내릴 수 없다 (D-05)
+            safe = not (tab.active or tab.audible or tab.pinned or tab.discarded)
+            t.extra["discardable"] = t.extra.get("discardable", 0) + int(safe)
             if tab.last_accessed:
                 t.extra["last_accessed"] = max(t.extra.get("last_accessed", 0.0),
                                                tab.last_accessed / 1000.0)

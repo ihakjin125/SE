@@ -71,3 +71,14 @@ def test_bundle_view_create_and_apply(app, rt):  # noqa: F811
     win.bundles.b_apply.click()
     assert rt.store.active_bundle() == bid and rt.ctl.bundle_keys == {"tab:docs.com"}
     win.quit()
+
+
+def test_d08_duplicate_start_no_new_run(app, rt):  # noqa: F811
+    """D-08: 이미 같은 방식으로 실행 중이면 '관리 시작'을 다시 눌러도 새 시험을 만들지 않는다."""
+    win, model, ctl = build(rt)
+    step(rt, 1)
+    a = ctl.start("BC", "abtest")
+    assert ctl.start("BC", "abtest") == a
+    b = ctl.start("C", "abtest")
+    assert b != a
+    win.quit()

@@ -69,6 +69,7 @@ class PolicyConfig:
     consecutive: int = 2
     bg_cpu_min_pct: float = 5.0        # 설계 가정값: 'CPU 작업 실행 중' 판정 기준
     regrow_skip_ratio: float = 0.8     # 설계 가정값: 60초 내 80% 이상 재증가한 앱은 보류
+    app_min_ws_mb: float = 50.0        # 설계 가정값: 이보다 작은 앱은 줄여도 효과가 없음 (DC-22)
 
 
 @dataclass(frozen=True)
@@ -201,6 +202,7 @@ class PolicyEngine:
         rule = cfg.tab[state]
         if ctx.tabs_available and now - self._last_tab_action >= rule.min_gap_s:
             cand = [t for t in eligible if t.kind == Kind.TAB and not t.discarded
+                    and t.extra.get("discardable", 1) > 0            # D-05
                     and t.idle_s >= rule.min_idle_s * grace(t)
                     and (not use_p or p.get(t.key, 1.0) < rule.max_p)]
             if use_p:
@@ -219,6 +221,7 @@ class PolicyEngine:
         # (2) 앱 작업 집합 줄이기 — 부담 증가 이상에서만 (FR-16)
         if state >= MemState.ELEVATED:
             cand = [t for t in eligible if t.kind == Kind.APP
+                    and t.ws_bytes >= cfg.app_min_ws_mb * 2**20      # DC-22
                     and t.idle_s >= cfg.app_idle_s * grace(t)
                     and (not use_p or p.get(t.key, 1.0) < cfg.app_max_p)
                     and now - self._last_trim.get(t.key, float("-inf")) >= cfg.app_gap_s

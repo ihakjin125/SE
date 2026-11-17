@@ -72,7 +72,10 @@ class Runtime:
         """여러 방식을 정해진 간격으로 번갈아 실행한다. 구간마다 별도 시험(run)으로 기록."""
         with self.lock:
             self.alternate = modes
-            return self._switch(modes[0], scenario)
+            # 다시 시작할 때 항상 B부터 하면 B에 시간이 몰리므로, 누적 시간이 적은 방식부터 (D-08)
+            hours = {g["mode"]: g["hours"] for g in self.store.mode_comparison(scenario)}
+            first = min(modes, key=lambda m: (hours.get(m.value, 0.0), modes.index(m)))
+            return self._switch(first, scenario)
 
     def switch(self, mode: RunMode | None, scenario: str = "daily") -> int | None:
         """현재 시험을 끝내고(낮춘 우선순위 복구) 새 모드로 시작한다. None이면 관찰만."""

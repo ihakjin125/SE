@@ -325,7 +325,7 @@ class Store:
         unnecessary_rate = 30초 안에 다시 쓴 정리 / 실행한 정리."""
         groups: dict[str, dict] = {}
         for r in self.run_summaries():
-            if r["scenario"] != scenario:
+            if r["scenario"] != scenario or r["hours"] < 0.02:   # 1분 남짓 이하의 빈 시험 제외
                 continue
             g = groups.setdefault(r["mode"], {"mode": r["mode"], "runs": 0, "hours": 0.0,
                                               "executed": 0, "decided_only": 0, "returns": 0,

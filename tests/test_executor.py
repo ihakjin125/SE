@@ -266,3 +266,24 @@ def test_return_started_by_reload_event(env):
                          "ts": ms + 10_800})
     env.ex.tick(r.ts + 12)
     assert env.rows("SELECT latency_ms, within_30s FROM returns") == [(800.0, 1)]
+
+
+def test_d06_app_return_not_zero_latency(env):
+    """D-06 회귀 시험: 활성화된 그 주기에 바로 '복귀 완료'로 기록하지 않는다 (지연 0초 방지)."""
+    env.app(pids=(1,), mb=200)
+    r = env.ex.execute(dec(ActionKind.TRIM_WS, "app:a.exe"))
+    t0 = r.ts + 100
+    env.ex.on_usage_events([(t0, "app:a.exe", UsageEvent.ACTIVATE)])
+    env.ex.tick(t0)                                   # 같은 주기
+    assert env.rows("SELECT COUNT(*) FROM returns") == [(0,)]
+    env.ex.tick(t0 + 2)                               # 다음 주기: 증가 없음 → 2초로 기록
+    assert env.rows("SELECT latency_ms FROM returns") == [(2000.0,)]
+
+
+def test_d07_trim_superseded_is_not_return(env):
+    """D-07 회귀 시험: 같은 앱을 다시 줄여도 이전 조치를 '복귀'로 기록하지 않는다."""
+    env.app(pids=(1,), mb=200)
+    env.ex.execute(dec(ActionKind.TRIM_WS, "app:a.exe"))
+    env.proc.ws[1] = 200 * 2**20
+    env.ex.execute(dec(ActionKind.TRIM_WS, "app:a.exe"))
+    assert env.rows("SELECT COUNT(*) FROM returns") == [(0,)]

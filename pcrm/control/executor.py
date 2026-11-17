@@ -310,6 +310,8 @@ class ActionExecutor:
             waiting = [(k, p) for k, p in self._pending.items()
                        if p.kind == ActionKind.TRIM_WS and p.started is not None]
         for key, p in waiting:
+            if now - p.started < 1.0:
+                continue          # 활성화된 그 주기에는 아직 다시 채워지는 중인지 알 수 없음 (D-06)
             t = self._lookup(key)
             ws = self._mem(t.pids)[0] if t else 0
             grew = (ws - (p.last_ws or 0)) / max(p.last_ws or 1, 1)
@@ -331,6 +333,10 @@ class ActionExecutor:
         그사이 대상이 다시 쓰였다는 뜻이다(D-03). 시각을 모르면 latency 없이 복귀로 남긴다."""
         p = self._pending.get(key)
         if p is None:
+            return
+        if p.kind != ActionKind.DISCARD_TAB:
+            # 작업 집합은 사용자가 돌아오지 않아도 다시 늘 수 있으므로 복귀로 보지 않는다 (D-07)
+            self._drop(key)
             return
         log.info("return not observed for action %s (%s), closing as returned", p.action_id, key)
         self._store.record_return(p.action_id, p.started, None,

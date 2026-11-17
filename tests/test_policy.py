@@ -207,3 +207,20 @@ def test_mode_a_no_repeated_decision():
     e.evaluate(ctx(snap(mem=90, ts=500), [tab("tab:a", 0, active=True)]))   # 사용자 복귀
     e.evaluate(ctx(snap(mem=90, ts=1000), [tab("tab:a", 400)]))
     assert [d.target_key for d in e.unexecuted] == ["tab:a"]
+
+
+def test_d05_no_discardable_tab_no_decision():
+    """D-05 회귀 시험: 호스트의 탭이 모두 '창에서 보이는 탭'이면 결정을 만들지 않는다 (SKIPPED_ACTIVE 반복 방지)."""
+    e = PolicyEngine()
+    t = tab("tab:a", 5000)
+    t.extra["discardable"] = 0
+    assert e.evaluate(ctx(snap(ts=1000), [t])) == []
+    t.extra["discardable"] = 1
+    assert len(e.evaluate(ctx(snap(ts=2000), [t]))) == 1
+
+
+def test_dc22_small_app_not_trimmed():
+    """DC-22: 작업 집합이 50MB 미만인 앱은 줄이지 않는다."""
+    e = PolicyEngine()
+    run_mem(e, [90, 90])
+    assert e.evaluate(ctx(snap(mem=90, ts=100), [app("app:tiny", 99999, ws=7)], tabs=False)) == []

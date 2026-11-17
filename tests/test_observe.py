@@ -186,3 +186,13 @@ def test_idle_continues_after_restart():
     reg = TargetRegistry(last_active={"app:a.exe": clock.t - 3600})
     t = reg.update(col.collect(), TabState()).targets[0]
     assert t.idle_s == 3600.0
+
+
+def test_d05_discardable_count():
+    """D-05: 다른 창에서 보이는 탭(active)은 내릴 수 있는 탭으로 세지 않는다."""
+    src, clock, col = make()
+    st = tabs(tab(1, "github.com", active=True, window=2), tab(2, "a.com"), focused=1)
+    by = {t.key: t for t in TargetRegistry().update(col.collect(), st).targets}
+    assert by["tab:github.com"].extra["discardable"] == 0
+    assert by["tab:a.com"].extra["discardable"] == 1
+    assert not by["tab:github.com"].active      # Edge가 전면이 아니므로 '사용 중'은 아님

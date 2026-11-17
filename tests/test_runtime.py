@@ -147,3 +147,14 @@ def test_alternating_b_c(rt):
     assert cmp["B"]["runs"] == 2 and cmp["C"]["runs"] >= 1
     rt.switch(None)
     assert rt.alternate is None and rt.mode is None
+
+
+def test_d08_alternation_starts_with_less_time(rt):
+    """D-08: 교대 시험을 다시 시작하면 누적 시간이 적은 방식부터 시작한다."""
+    steps(rt, 1)
+    rt.start_alternating()
+    assert rt.mode == RunMode.B_FIXED
+    steps(rt, 900)                                    # B 30분
+    rt.switch(None)
+    rt.start_alternating()                            # 재시작 → C부터
+    assert rt.mode == RunMode.C_PERSONAL
