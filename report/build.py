@@ -40,7 +40,10 @@ for n, sz in heads.items():
 ST["Heading 1"].paragraph_format.page_break_before = True
 for n in ("Source Code", "Verbatim Char"):
     if n in ST:
-        set_font(ST[n], 8.5, mono=True)
+        set_font(ST[n], 7.5, mono=True)
+        if hasattr(ST[n], "paragraph_format"):
+            ST[n].paragraph_format.line_spacing = 1.0
+            ST[n].paragraph_format.space_after = Pt(0)
 if "Image Caption" in ST:
     set_font(ST["Image Caption"], 9, False, "4B5563")
     ST["Image Caption"].paragraph_format.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -58,15 +61,19 @@ for tbl in d.tables:
     tblPr = tbl._tbl.tblPr                      # 표 너비를 본문 폭에 맞춤
     for old in tblPr.findall(qn("w:tblW")): tblPr.remove(old)
     w = OxmlElement("w:tblW"); w.set(qn("w:w"), "5000"); w.set(qn("w:type"), "pct"); tblPr.append(w)
+    mar = OxmlElement("w:tblCellMar")                 # 셀 안쪽 여백 축소
+    for side, v in (("top", 15), ("bottom", 15), ("left", 70), ("right", 70)):
+        e = OxmlElement(f"w:{side}"); e.set(qn("w:w"), str(v)); e.set(qn("w:type"), "dxa"); mar.append(e)
+    tblPr.append(mar)
     for i, row in enumerate(tbl.rows):
         for cell in row.cells:
             if i == 0:
                 tcPr = cell._tc.get_or_add_tcPr(); sh = OxmlElement("w:shd")
                 sh.set(qn("w:val"), "clear"); sh.set(qn("w:color"), "auto"); sh.set(qn("w:fill"), "E5E7EB"); tcPr.append(sh)
             for p in cell.paragraphs:
-                p.paragraph_format.space_after = Pt(0); p.paragraph_format.line_spacing = 1.1
+                p.paragraph_format.space_after = Pt(0); p.paragraph_format.space_before = Pt(0); p.paragraph_format.line_spacing = 1.05
                 for r in p.runs:
-                    r.font.size = Pt(8.5)
+                    r.font.size = Pt(8)
                     if i == 0: r.font.bold = True
     # 머리글 행 반복
     trPr = tbl.rows[0]._tr.get_or_add_trPr(); h = OxmlElement("w:tblHeader"); h.set(qn("w:val"), "true"); trPr.append(h)
