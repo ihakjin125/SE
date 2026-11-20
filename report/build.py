@@ -60,7 +60,29 @@ for tbl in d.tables:
     borders(tbl)
     tblPr = tbl._tbl.tblPr                      # 표 너비를 본문 폭에 맞춤
     for old in tblPr.findall(qn("w:tblW")): tblPr.remove(old)
-    w = OxmlElement("w:tblW"); w.set(qn("w:w"), "5000"); w.set(qn("w:type"), "pct"); tblPr.append(w)
+    w = OxmlElement("w:tblW"); w.set(qn("w:w"), "9638"); w.set(qn("w:type"), "dxa"); tblPr.append(w)
+    # 열 너비를 내용 길이에 비례해 배분 (같은 너비로 나뉘어 행이 길어지는 것 방지)
+    import math
+    rows = tbl.rows; ncol = len(tbl.columns)
+    lens = [0.0] * ncol
+    for r in rows:
+        for ci, c in enumerate(r.cells[:ncol]):
+            t = c.text.strip()
+            ln = sum(2 if ord(ch) > 0x2E80 else 1 for ch in t)      # 한글은 영문 2자 폭
+            lens[ci] = max(lens[ci], min(ln, 70)) * 0.4 + lens[ci] * 0.6 if lens[ci] else min(ln, 70)
+    total_w = 9638
+    weights = [max(math.sqrt(max(l, 4)), 2.2) for l in lens]
+    widths = [int(total_w * w / sum(weights)) for w in weights]
+    for old in tblPr.findall(qn("w:tblLayout")): tblPr.remove(old)
+    lay = OxmlElement("w:tblLayout"); lay.set(qn("w:type"), "fixed"); tblPr.append(lay)
+    grid = tbl._tbl.find(qn("w:tblGrid"))
+    if grid is not None:
+        for gc, wv in zip(grid.findall(qn("w:gridCol")), widths): gc.set(qn("w:w"), str(wv))
+    for r in rows:
+        for c, wv in zip(r.cells[:ncol], widths):
+            tcPr = c._tc.get_or_add_tcPr()
+            for w_ in tcPr.findall(qn("w:tcW")): tcPr.remove(w_)
+            e = OxmlElement("w:tcW"); e.set(qn("w:w"), str(wv)); e.set(qn("w:type"), "dxa"); tcPr.insert(0, e)
     mar = OxmlElement("w:tblCellMar")                 # 셀 안쪽 여백 축소
     for side, v in (("top", 15), ("bottom", 15), ("left", 70), ("right", 70)):
         e = OxmlElement(f"w:{side}"); e.set(qn("w:w"), str(v)); e.set(qn("w:type"), "dxa"); mar.append(e)

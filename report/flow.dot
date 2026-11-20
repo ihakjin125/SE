@@ -1,14 +1,20 @@
-digraph G {
-  graph [rankdir=TB, fontname="Noto Sans CJK KR", nodesep=0.9, ranksep=0.7, bgcolor="white", pad=0.25, newrank=true];
-  node [shape=box, style="rounded,filled", fontname="Noto Sans CJK KR", fontsize=13, fillcolor="#eef2ff", color="#4f46e5", margin="0.2,0.1", width=1.9];
-  edge [color="#475569", arrowsize=0.8, fontname="Noto Sans CJK KR", fontsize=11];
-  F1 [label="F1 수집\nC-01 · 2초"]; F2 [label="F2 식별\nC-02 · 2초"]; F3 [label="F3 예측\nC-07 · 10초"];
-  F4 [label="F4 판단\nC-05 · 10초"]; F5 [label="F5 실행\nC-06 · 결정 시"]; F6 [label="F6 기록\nC-08 · 상시"];
-  {rank=same; F1; F2; F3}
-  {rank=same; F6; F5; F4}
-  F1 -> F2 [label=" Snapshot "]; F2 -> F3 [label=" Target 목록 "];
-  F3 -> F4 [label=" 재사용 확률 p"];
-  F4 -> F5 [label=" Decision "]; F5 -> F6 [label=" ActionResult "];
-  F6 -> F3 [label="사용 이력 → 학습 피드백", style=dashed, color="#7c3aed", fontcolor="#7c3aed"];
-  F1 -> F6 [style=invis];
+digraph D {
+  graph [rankdir=LR, fontname="Noto Sans CJK KR", bgcolor="white", pad=0.2, nodesep=0.35, ranksep=0.55, newrank=true];
+  node [fontname="Noto Sans CJK KR", fontsize=11];
+  edge [color="#475569", arrowsize=0.7, fontname="Noto Sans CJK KR", fontsize=9];
+  /* 외부 개체 (사각형) */
+  W [shape=box, label="Windows", style=filled, fillcolor="#f1f5f9", color="#64748b"];
+  E [shape=box, label="Edge\n브라우저", style=filled, fillcolor="#f1f5f9", color="#64748b"];
+  U [shape=box, label="사용자", style=filled, fillcolor="#f1f5f9", color="#64748b"];
+  /* 처리 (원) = 필터 */
+  node [shape=circle, style=filled, fillcolor="#eef2ff", color="#4f46e5", width=1.05, fixedsize=true];
+  P1 [label="1.0\n수집\nC-01"]; P2 [label="2.0\n식별\nC-02"]; P3 [label="3.0\n예측\nC-07"];
+  P4 [label="4.0\n판단\nC-05"]; P5 [label="5.0\n실행\nC-06"]; P6 [label="6.0\n기록\nC-08"];
+  /* 자료 저장소 (위아래 선) */
+  D1 [shape=record, label="D1 | 사용·조치 이력 (SQLite)", style=filled, fillcolor="#fefce8", color="#ca8a04", fixedsize=false, fontsize=10];
+  W -> P1 [label="자원 정보"]; E -> P2 [label="탭 목록"]; U -> P2 [label="보호 설정"];
+  P1 -> P2 [label="Snapshot"]; P2 -> P3 [label="Target 목록"]; P3 -> P4 [label="재사용 확률 p"];
+  P4 -> P5 [label="Decision"]; P5 -> W [label="작업 집합·우선순위"]; P5 -> E [label="탭 내리기"];
+  P5 -> P6 [label="ActionResult"]; P6 -> D1 [label="이력"]; D1 -> P3 [label="학습 데이터", style=dashed, color="#7c3aed", fontcolor="#7c3aed"];
+  {rank=same; W; E; U}
 }

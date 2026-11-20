@@ -1,15 +1,13 @@
 digraph S {
-  graph [rankdir=LR, fontname="Noto Sans CJK KR", bgcolor="white", pad=0.2, nodesep=0.12, ranksep=0.6, splines=ortho];
-  node [shape=box, fontname="Noto Sans CJK KR", fontsize=11, style=filled, fillcolor="#eef2ff", color="#4f46e5"];
+  graph [rankdir=TB, fontname="Noto Sans CJK KR", bgcolor="white", pad=0.15, nodesep=0.12, ranksep=0.35, splines=ortho];
+  node [shape=box, fontname="Noto Sans CJK KR", fontsize=10, style=filled, fillcolor="#eef2ff", color="#4f46e5", margin="0.08,0.05"];
   edge [color="#475569", arrowsize=0.6];
-  M [label="자원 관리 제어 루프\n(주 모듈)", fillcolor="#e0e7ff"];
-  A [label="자원 수집\nC-01"]; B [label="대상 식별\nC-02"]; C [label="재사용 예측\nC-07"]; D [label="조치 판단\nC-05"]; E [label="조치 실행\nC-06"]; F [label="기록\nC-08"];
+  M [label="자원 관리 제어 루프 (주 모듈)", fillcolor="#e0e7ff", fontsize=11];
+  A [label="자원 수집 C-01\n─────\n전체 자원 측정\n프로세스 측정\n전면 창 확인"];
+  B [label="대상 식별 C-02\n─────\n앱·탭 통합\n신규 대상 보호"];
+  C [label="재사용 예측 C-07\n─────\n특징 계산\n확률 계산"];
+  D [label="조치 판단 C-05\n─────\n상태 판단\n후보 선정\n빈도 제한"];
+  E [label="조치 실행 C-06\n─────\n보호 재검사\nWindows 조치\n탭 명령(C-04)"];
+  F [label="기록 C-08\n─────\n조치·사용 이력\n복귀 지연"];
   M -> A; M -> B; M -> C; M -> D; M -> E; M -> F;
-  A1 [label="전체 자원 측정"]; A2 [label="프로세스 측정"]; A3 [label="전면 창 확인"];
-  B1 [label="앱·탭 통합"]; B2 [label="신규 대상 보호"];
-  C1 [label="특징 계산"]; C2 [label="확률 계산"];
-  D1 [label="상태 판단"]; D2 [label="후보 선정"]; D3 [label="빈도 제한"];
-  E1 [label="보호 재검사"]; E2 [label="Windows 조치"]; E3 [label="탭 명령(C-04)"];
-  F1 [label="조치·사용 이력"]; F2 [label="복귀 지연"];
-  A -> A1; A -> A2; A -> A3; B -> B1; B -> B2; C -> C1; C -> C2; D -> D1; D -> D2; D -> D3; E -> E1; E -> E2; E -> E3; F -> F1; F -> F2;
 }
