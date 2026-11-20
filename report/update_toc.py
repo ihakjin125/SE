@@ -15,6 +15,13 @@ for _ in range(60):
 desk = ctx.ServiceManager.createInstanceWithContext("com.sun.star.frame.Desktop", ctx)
 src = uno.systemPathToFileUrl(os.path.abspath(sys.argv[1]))
 doc = desk.loadComponentFromURL(src, "_blank", 0, (pv("Hidden", True),))
+from com.sun.star.style import LineSpacing
+ps = doc.getStyleFamilies().getByName("ParagraphStyles")
+for nm in ("Contents 1", "Contents 2"):          # 목차 줄 간격을 좁혀 표지 쪽에 '문서 구성'까지 들어가게 함
+    if ps.hasByName(nm):
+        st = ps.getByName(nm); st.ParaTopMargin = 0; st.ParaBottomMargin = 35
+        ls = LineSpacing(); ls.Mode = 0; ls.Height = 100; st.ParaLineSpacing = ls
+        st.CharHeight = 9.5; st.CharHeightAsian = 9.5
 idx = doc.getDocumentIndexes()
 for i in range(idx.getCount()):
     idx.getByIndex(i).update()

@@ -141,5 +141,11 @@ toc.add_run("목차를 표시하려면 여기를 마우스 오른쪽 클릭 → 
 r = toc.add_run(); f = OxmlElement("w:fldChar"); f.set(qn("w:fldCharType"), "end"); r._r.append(f)
 for el in [c._p for c in cover] + [toc_title._p, toc._p]:
     first.addprevious(el)
+# 첫 제목(문서 구성)은 새 쪽으로 넘기지 않고 목차 바로 아래에 둔다
+for p in d.paragraphs:
+    if p.style.name == "Heading 1":
+        p.paragraph_format.page_break_before = False
+        p.paragraph_format.space_before = Pt(14)
+        break
 d.save("assembled.docx")
 print("ok", len(d.tables), "tables")
