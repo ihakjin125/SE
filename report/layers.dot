@@ -1,0 +1,18 @@
+digraph G {
+  graph [rankdir=TB, fontname="Noto Sans CJK KR", fontsize=13, nodesep=0.35, ranksep=0.45, compound=true, bgcolor="white", pad=0.2];
+  node [shape=box, style="rounded,filled", fontname="Noto Sans CJK KR", fontsize=12, fillcolor="#eef2ff", color="#4f46e5", penwidth=1.2, margin="0.18,0.08"];
+  edge [color="#475569", arrowsize=0.7, fontname="Noto Sans CJK KR", fontsize=10];
+  subgraph cluster_p { label="표현 계층"; labeljust="l"; style="rounded,dashed"; color="#94a3b8"; C09 [label="C-09 관리 화면"]; }
+  subgraph cluster_a { label="응용 제어 계층"; labeljust="l"; style="rounded,dashed"; color="#94a3b8"; C05 [label="C-05 정책 엔진"]; C07 [label="C-07 재사용 예측기"]; }
+  subgraph cluster_s { label="서비스 계층"; labeljust="l"; style="rounded,dashed"; color="#94a3b8"; C01 [label="C-01 자원 수집기"]; C02 [label="C-02 대상 레지스트리"]; C06 [label="C-06 조치 실행기"]; C04 [label="C-04 연결 브리지"]; }
+  subgraph cluster_d { label="데이터·플랫폼 접근 계층"; labeljust="l"; style="rounded,dashed"; color="#94a3b8"; C08 [label="C-08 이력 저장소 (SQLite)"]; WIN [label="Windows API 접근"]; }
+  subgraph cluster_x { label="외부 환경"; labeljust="l"; style="rounded"; color="#cbd5e1"; node [fillcolor="#f8fafc", color="#64748b"]; OS [label="Windows"]; EDG [label="Edge 브라우저\n(C-03 Edge 확장)"]; }
+  C09 -> C05; C09 -> C07;
+  C05 -> C02; C05 -> C06; C07 -> C02 [style=invis];
+  C02 -> C01; C01 -> WIN [label=" 측정"];
+  C06 -> WIN [label=" 직접", color="#dc2626", fontcolor="#dc2626"];
+  C06 -> C04 [label=" 탭 명령", color="#dc2626", fontcolor="#dc2626"];
+  C04 -> EDG [color="#dc2626", dir=both];
+  WIN -> OS [color="#dc2626"];
+  C07 -> C08 [label=" 기록·학습", style=dashed];
+}

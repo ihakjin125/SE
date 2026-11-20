@@ -1,0 +1,22 @@
+digraph C {
+  graph [rankdir=LR, fontname="Noto Sans CJK KR", bgcolor="white", pad=0.2, nodesep=0.3, ranksep=0.8];
+  node [shape=record, fontname="DejaVu Sans Mono", fontsize=10, style=filled, fillcolor="#f8fafc", color="#4f46e5"];
+  edge [color="#475569", fontname="Noto Sans CJK KR", fontsize=9, arrowsize=0.7];
+  RC [label="ResourceCollector (C-01)|+ collect(): Snapshot"];
+  TR [label="TargetRegistry (C-02)|+ update(snap, tabs, now)\l+ targets(): list[Target]\l+ set_protection(key, p)\l+ resolve(key): Target\l"];
+  BC [label="BridgeClient (C-04)|+ is_connected(): bool\l+ tabs(): list[TabInfo]\l+ send(cmd): CommandResult\l"];
+  PE [label="PolicyEngine (C-05)|- cfg: PolicyConfig\l- mode: RunMode\l|+ evaluate(ctx): list[Decision]\l+ on_bundle_switch(id)\l+ on_stop(): list[Decision]\l"];
+  SM [label="StateMachine|+ update_state(snap)\l"];
+  AE [label="ActionExecutor (C-06)|- _ledger: PriorityEntry\l|+ execute(d): ActionResult\l+ restore_all()\l+ on_target_activated(key, ts)\l"];
+  RP [label="ReusePredictor (C-07)|+ predict(targets, now): Prediction\l+ retrain(): ModelReport\l+ grace(keys): dict\l"];
+  RE [label="Repository (C-08)|SQLite 테이블별 저장·조회\l", fontname="Noto Sans CJK KR"];
+  SN [label="Snapshot|ts, cpu_pct, mem_pct\lprocs: list[ProcInfo]\l", fillcolor="#fefce8", color="#ca8a04"];
+  TG [label="Target|key, kind, protection\lcontrol, idle_s, ws_bytes\l", fillcolor="#fefce8", color="#ca8a04"];
+  DE [label="Decision|kind: ActionKind\ltarget_key, reason, p\l", fillcolor="#fefce8", color="#ca8a04"];
+  AR [label="ActionResult|action_id, status\lbefore / after\l", fillcolor="#fefce8", color="#ca8a04"];
+  RC -> SN [label=" 생성"]; TR -> SN [label=" 사용", style=dashed]; TR -> TG [label=" 관리 1..*"];
+  TR -> BC [label=" 탭 목록", style=dashed];
+  PE -> SM [arrowhead=diamond, dir=back, label=" 포함"]; PE -> TG [style=dashed, label=" 평가"]; PE -> RP [style=dashed, label=" p 요청"];
+  PE -> DE [label=" 생성"]; AE -> DE [style=dashed, label=" 실행"]; AE -> AR [label=" 생성"];
+  AE -> BC [style=dashed, label=" 탭 명령"]; AE -> TR [style=dashed, label=" resolve"]; AE -> RE [style=dashed, label=" 기록"]; RP -> RE [style=dashed, label=" 이력 조회"];
+}

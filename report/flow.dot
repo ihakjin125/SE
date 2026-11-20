@@ -1,0 +1,14 @@
+digraph G {
+  graph [rankdir=TB, fontname="Noto Sans CJK KR", nodesep=0.9, ranksep=0.7, bgcolor="white", pad=0.25, newrank=true];
+  node [shape=box, style="rounded,filled", fontname="Noto Sans CJK KR", fontsize=13, fillcolor="#eef2ff", color="#4f46e5", margin="0.2,0.1", width=1.9];
+  edge [color="#475569", arrowsize=0.8, fontname="Noto Sans CJK KR", fontsize=11];
+  F1 [label="F1 수집\nC-01 · 2초"]; F2 [label="F2 식별\nC-02 · 2초"]; F3 [label="F3 예측\nC-07 · 10초"];
+  F4 [label="F4 판단\nC-05 · 10초"]; F5 [label="F5 실행\nC-06 · 결정 시"]; F6 [label="F6 기록\nC-08 · 상시"];
+  {rank=same; F1; F2; F3}
+  {rank=same; F6; F5; F4}
+  F1 -> F2 [label=" Snapshot "]; F2 -> F3 [label=" Target 목록 "];
+  F3 -> F4 [label=" 재사용 확률 p"];
+  F4 -> F5 [label=" Decision "]; F5 -> F6 [label=" ActionResult "];
+  F6 -> F3 [label="사용 이력 → 학습 피드백", style=dashed, color="#7c3aed", fontcolor="#7c3aed"];
+  F1 -> F6 [style=invis];
+}

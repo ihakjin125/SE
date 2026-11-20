@@ -1,0 +1,116 @@
+from docx import Document
+from docx.shared import Pt, Cm, RGBColor
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
+from docx.oxml.ns import qn
+from docx.oxml import OxmlElement
+import copy
+
+KO = "맑은 고딕"
+d = Document("body.docx")
+
+def set_font(style, size=None, bold=None, color=None, name=KO, mono=False):
+    f = style.font
+    f.name = "Consolas" if mono else name
+    rpr = style.element.get_or_add_rPr()
+    rfonts = rpr.find(qn("w:rFonts"))
+    if rfonts is None:
+        rfonts = OxmlElement("w:rFonts"); rpr.append(rfonts)
+    for a in ("w:ascii", "w:hAnsi", "w:cs"):
+        rfonts.set(qn(a), "Consolas" if mono else name)
+    rfonts.set(qn("w:eastAsia"), KO)
+    for a in ("w:asciiTheme", "w:hAnsiTheme", "w:eastAsiaTheme", "w:cstheme"):
+        rfonts.attrib.pop(qn(a), None)
+    if size: f.size = Pt(size)
+    if bold is not None: f.bold = bold
+    if color is not None: f.color.rgb = RGBColor.from_string(color)
+
+st = d.styles
+ST = {s.name: s for s in d.styles}
+for name in ("Normal", "Body Text", "First Paragraph", "Compact"):
+    if name in ST:
+        set_font(ST[name], 9.5)
+        pf = ST[name].paragraph_format
+        pf.space_after = Pt(3); pf.line_spacing = 1.2
+heads = {"Heading 1": 17, "Heading 2": 13, "Heading 3": 11.5, "Heading 4": 10.5, "Heading 5": 10}
+for n, sz in heads.items():
+    if n in ST:
+        set_font(ST[n], sz, True, "1F2937"); ST[n].font.italic = False
+        pf = ST[n].paragraph_format
+        pf.space_before = Pt(11 if n != "Heading 1" else 0); pf.space_after = Pt(5); pf.keep_with_next = True
+ST["Heading 1"].paragraph_format.page_break_before = True
+for n in ("Source Code", "Verbatim Char"):
+    if n in ST:
+        set_font(ST[n], 8.5, mono=True)
+if "Image Caption" in ST:
+    set_font(ST["Image Caption"], 9, False, "4B5563")
+    ST["Image Caption"].paragraph_format.alignment = WD_ALIGN_PARAGRAPH.CENTER
+
+# 표: 테두리·머리글 음영·글자 크기
+def borders(tbl):
+    tblPr = tbl._tbl.tblPr
+    b = OxmlElement("w:tblBorders")
+    for edge in ("top", "left", "bottom", "right", "insideH", "insideV"):
+        e = OxmlElement(f"w:{edge}"); e.set(qn("w:val"), "single"); e.set(qn("w:sz"), "4")
+        e.set(qn("w:color"), "9CA3AF"); b.append(e)
+    tblPr.append(b)
+for tbl in d.tables:
+    borders(tbl)
+    tblPr = tbl._tbl.tblPr                      # 표 너비를 본문 폭에 맞춤
+    for old in tblPr.findall(qn("w:tblW")): tblPr.remove(old)
+    w = OxmlElement("w:tblW"); w.set(qn("w:w"), "5000"); w.set(qn("w:type"), "pct"); tblPr.append(w)
+    for i, row in enumerate(tbl.rows):
+        for cell in row.cells:
+            if i == 0:
+                tcPr = cell._tc.get_or_add_tcPr(); sh = OxmlElement("w:shd")
+                sh.set(qn("w:val"), "clear"); sh.set(qn("w:color"), "auto"); sh.set(qn("w:fill"), "E5E7EB"); tcPr.append(sh)
+            for p in cell.paragraphs:
+                p.paragraph_format.space_after = Pt(0); p.paragraph_format.line_spacing = 1.1
+                for r in p.runs:
+                    r.font.size = Pt(8.5)
+                    if i == 0: r.font.bold = True
+    # 머리글 행 반복
+    trPr = tbl.rows[0]._tr.get_or_add_trPr(); h = OxmlElement("w:tblHeader"); h.set(qn("w:val"), "true"); trPr.append(h)
+
+# 쪽 설정: A4, 여백, 쪽 번호(표지 제외)
+sec = d.sections[0]
+sec.page_width, sec.page_height = Cm(21), Cm(29.7)
+sec.left_margin = sec.right_margin = Cm(2.0); sec.top_margin = sec.bottom_margin = Cm(2.0)
+fp = sec.footer.paragraphs[0]; fp.alignment = WD_ALIGN_PARAGRAPH.CENTER
+def field(par, instr):
+    r = par.add_run(); f1 = OxmlElement("w:fldChar"); f1.set(qn("w:fldCharType"), "begin"); r._r.append(f1)
+    r2 = par.add_run(); it = OxmlElement("w:instrText"); it.set(qn("xml:space"), "preserve"); it.text = instr; r2._r.append(it)
+    r3 = par.add_run(); f2 = OxmlElement("w:fldChar"); f2.set(qn("w:fldCharType"), "separate"); r3._r.append(f2)
+    r4 = par.add_run("1")
+    r5 = par.add_run(); f3 = OxmlElement("w:fldChar"); f3.set(qn("w:fldCharType"), "end"); r5._r.append(f3)
+    return r4
+field(fp, "PAGE")
+for r in fp.runs: r.font.size = Pt(9)
+
+# 표지 + 목차를 본문 앞에 삽입
+body = d.element.body
+first = body[0]
+def para(text="", size=10, bold=False, align=WD_ALIGN_PARAGRAPH.CENTER, before=0, after=0, color=None):
+    p = d.add_paragraph(); p.alignment = align
+    p.paragraph_format.space_before = Pt(before); p.paragraph_format.space_after = Pt(after)
+    if text:
+        r = p.add_run(text); r.font.size = Pt(size); r.font.bold = bold
+        r.font.name = KO; r._r.get_or_add_rPr().get_or_add_rFonts().set(qn("w:eastAsia"), KO)
+        if color: r.font.color.rgb = RGBColor.from_string(color)
+    return p
+cover = [
+    para("과제 3: 설계 (Design)", 22, True, before=6, after=4),
+    para("작업 묶음 및 재사용 예측 기반 개인화 PC 자원 관리 제어기", 12, False, after=8, color="374151"),
+    para("22212050 컴퓨터공학전공 이학진", 10, False, align=WD_ALIGN_PARAGRAPH.RIGHT, after=4),
+    para("과제 1(프로젝트 관리)·과제 2(요구사항 작성)를 1부·2부로 포함", 9, False, align=WD_ALIGN_PARAGRAPH.RIGHT, after=18, color="6B7280"),
+]
+toc_title = para("목차", 14, True, align=WD_ALIGN_PARAGRAPH.LEFT, after=8)
+toc = d.add_paragraph()
+r = toc.add_run(); f1 = OxmlElement("w:fldChar"); f1.set(qn("w:fldCharType"), "begin"); f1.set(qn("w:dirty"), "true"); r._r.append(f1)
+r = toc.add_run(); it = OxmlElement("w:instrText"); it.set(qn("xml:space"), "preserve"); it.text = 'TOC \\o "1-2" \\h \\z \\u'; r._r.append(it)
+r = toc.add_run(); f = OxmlElement("w:fldChar"); f.set(qn("w:fldCharType"), "separate"); r._r.append(f)
+toc.add_run("목차를 표시하려면 여기를 마우스 오른쪽 클릭 → 필드 업데이트")
+r = toc.add_run(); f = OxmlElement("w:fldChar"); f.set(qn("w:fldCharType"), "end"); r._r.append(f)
+for el in [c._p for c in cover] + [toc_title._p, toc._p]:
+    first.addprevious(el)
+d.save("assembled.docx")
+print("ok", len(d.tables), "tables")

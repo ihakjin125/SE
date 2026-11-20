@@ -1,0 +1,14 @@
+digraph U {
+  graph [rankdir=LR, fontname="Noto Sans CJK KR", bgcolor="white", pad=0.2, nodesep=0.25, ranksep=0.9];
+  node [fontname="Noto Sans CJK KR", fontsize=12];
+  edge [color="#475569", arrowhead=none];
+  subgraph actors_l { rank=same; U [shape=none, label="사용자\n(액터)", image="", fontsize=13]; }
+  subgraph cluster_sys { label="PCRM 시스템 경계"; labeljust="l"; style="rounded"; color="#94a3b8"; fontname="Noto Sans CJK KR"; fontsize=12;
+    node [shape=ellipse, style=filled, fillcolor="#eef2ff", color="#4f46e5"];
+    UC1 [label="UC-01 작업 묶음 관리"]; UC2 [label="UC-02 보호·허용 지정"]; UC3 [label="UC-03 관리 시작·중지"]; UC4 [label="UC-04 이력·비교 조회"];
+    UC5 [label="UC-05 자원 상태 수집"]; UC6 [label="UC-06 탭 상태 보고"]; UC7 [label="UC-07 조치 평가·실행"]; UC8 [label="UC-08 모델 갱신"];
+  }
+  T [shape=none, label="타이머\n(액터)", fontsize=13]; W [shape=none, label="Windows\n(액터)", fontsize=13]; E [shape=none, label="Edge\n(액터)", fontsize=13];
+  U -> UC1; U -> UC2; U -> UC3; U -> UC4;
+  UC5 -> T; UC5 -> W; UC6 -> E; UC7 -> T; UC8 -> T;
+}
