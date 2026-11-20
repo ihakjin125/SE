@@ -162,6 +162,21 @@ while i < len(els):
     else:
         i += 1
 
+# 표 정렬: 표는 쪽 가운데, 셀은 세로 가운데, 머리행과 짧은 값 열(ID·번호 등)은 가로 가운데
+from docx.enum.table import WD_TABLE_ALIGNMENT, WD_CELL_VERTICAL_ALIGNMENT
+for tbl in d.tables:
+    tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+    ncol = len(tbl.columns)
+    short = []
+    for ci in range(ncol):
+        vals = [r.cells[ci].text.strip() for r in tbl.rows[1:] if ci < len(r.cells)]
+        short.append(bool(vals) and max(len(v) for v in vals) <= 14)
+    for ri, r in enumerate(tbl.rows):
+        for ci, c in enumerate(r.cells[:ncol]):
+            c.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+            if ri == 0 or short[ci]:
+                for p in c.paragraphs: p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+
 # 표지 + 목차를 본문 앞에 삽입
 body = d.element.body
 first = body[0]
