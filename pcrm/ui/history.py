@@ -43,8 +43,8 @@ class HistoryView(QWidget):
                             " '30초 내 복귀'는 정리 직후 다시 쓴 불필요한 정리입니다."))
         rl.addWidget(self.runs)
         self.scen = QComboBox(); self.scen.currentIndexChanged.connect(lambda *_: self._fill_cmp())
-        self.cmp = table(["방식", "구간", "시간", "평균 메모리", "정리(실행·판단)", "시간당",
-                          "30초 내 복귀", "불필요 정리 비율", "평균 복귀 지연"], 8)
+        self.cmp = table(["방식", "구간", "시간", "평균 메모리", "평균 가용", "정리(실행·판단)",
+                          "시간당", "30초 내 복귀", "불필요 정리 비율", "복귀 지연(중앙값)"], 9)
         self.cmp.setMinimumHeight(120); self.cmp.setMaximumHeight(150)
         row = QHBoxLayout(); row.addWidget(QLabel("방식별 합산 · 시나리오")); row.addWidget(self.scen)
         row.addStretch(1)
@@ -95,9 +95,11 @@ class HistoryView(QWidget):
         rows = self.model.mode_comparison(self.scen.currentText()) if self.scen.count() else []
         self.cmp.setRowCount(len(rows))
         for i, g in enumerate(rows):
-            lat, ur = g["latency_ms_avg"], g["unnecessary_rate"]
+            lat, ur = g.get("latency_ms_median"), g["unnecessary_rate"]
+            av = g.get("avail_mb_avg")
             vals = [g["mode"], str(g["runs"]), f"{g['hours']:.1f}h",
                     "-" if g["mem_avg"] is None else f"{g['mem_avg']:.1f}%",
+                    "-" if av is None else f"{av / 1024:.2f}GB",
                     str(g["executed"] or g["decided_only"]),
                     "-" if g["per_hour"] is None else f"{g['per_hour']:.2f}",
                     str(g["returns_30s"]), "-" if ur is None else f"{ur:.0%}",

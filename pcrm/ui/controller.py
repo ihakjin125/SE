@@ -16,12 +16,14 @@ class UiController:
 
     # UC-03 관리 시작·중지 (FR-27, FR-29)
     def start(self, mode: str | None, scenario: str) -> int | None:
-        same = (self.alternating if mode == "BC" else
+        rotation = {"BC": (RunMode.B_FIXED, RunMode.C_PERSONAL),
+                    "ABC": (RunMode.A_OBSERVE, RunMode.B_FIXED, RunMode.C_PERSONAL)}
+        same = (self.rt.alternate == rotation[mode] if mode in rotation else
                 (not self.alternating and self.mode == mode))
         if same and mode is not None and scenario == (self.rt._scenario or scenario):
             return self.rt.ctl.run_id          # 이미 같은 방식으로 실행 중이면 새 시험을 만들지 않음 (D-08)
-        if mode == "BC":                       # NFR-07 교대 비교 시험
-            run_id = self.rt.start_alternating(scenario=scenario or "abtest")
+        if mode in rotation:                   # NFR-07 교대 비교 시험
+            run_id = self.rt.start_alternating(rotation[mode], scenario=scenario or "abtest")
         else:
             run_id = self.rt.switch(RunMode(mode) if mode else None, scenario or "daily")
         self.rt.store.set_meta("gui_mode", mode or "")
@@ -39,6 +41,11 @@ class UiController:
     @property
     def alternating(self) -> bool:
         return self.rt.alternate is not None
+
+    @property
+    def rotation_key(self) -> str | None:
+        alt = self.rt.alternate
+        return None if alt is None else "".join(m.value for m in alt)
 
     # UC-02 보호·허용 (FR-08)
     def set_allowed(self, key: str, allowed: bool) -> None:

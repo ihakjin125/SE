@@ -33,7 +33,7 @@ class LiveView(QWidget):
 
         # 상단: 관리 시작·중지
         self.mode = QComboBox()
-        for m in ("A", "B", "C", "BC"):
+        for m in ("A", "B", "C", "BC", "ABC"):
             self.mode.addItem(MODE_KO[m], m)
         self.mode.currentIndexChanged.connect(self._mode_picked)
         self.scenario = QLineEdit("daily"); self.scenario.setMaximumWidth(120)
@@ -94,9 +94,10 @@ class LiveView(QWidget):
 
     def _mode_picked(self) -> None:
         cur = self.scenario.text().strip()
-        if self.mode.currentData() == "BC" and cur in ("", "daily"):
-            self.scenario.setText("abtest")
-        elif self.mode.currentData() != "BC" and cur == "abtest":
+        rot = self.mode.currentData() in ("BC", "ABC")
+        if rot and cur in ("", "daily", "abtest", "abc"):
+            self.scenario.setText("abc" if self.mode.currentData() == "ABC" else "abtest")
+        elif not rot and cur in ("abtest", "abc"):
             self.scenario.setText("daily")
 
     def _start(self) -> None:
@@ -104,12 +105,13 @@ class LiveView(QWidget):
 
     def refresh(self, st: dict) -> None:
         mode = self.ctl.mode
-        alt = " (B·C 교대 중)" if self.ctl.alternating else ""
+        rk = self.ctl.rotation_key
+        alt = f" ({'·'.join(rk)} 교대 중)" if rk else ""
         self.running.setText(f"현재: {MODE_KO[mode]}{alt}" + (f" · 시험 #{st.get('run_id')}"
                                                               if mode and st.get("run_id") else ""))
         self.btn_stop.setEnabled(mode is not None)
         if mode:
-            i = self.mode.findData("BC" if self.ctl.alternating else mode)
+            i = self.mode.findData(self.ctl.rotation_key or mode)
             if i >= 0 and not self.mode.hasFocus():
                 self.mode.setCurrentIndex(i)
         if not st:

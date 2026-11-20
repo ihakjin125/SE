@@ -82,3 +82,13 @@ def test_d08_duplicate_start_no_new_run(app, rt):  # noqa: F811
     b = ctl.start("C", "abtest")
     assert b != a
     win.quit()
+
+
+def test_abc_rotation_start(app, rt):  # noqa: F811
+    """A·B·C 교대: 기준선(A)을 같은 기간에 포함한다."""
+    win, model, ctl = build(rt)
+    step(rt, 1)
+    ctl.start("ABC", "abc")
+    assert ctl.rotation_key == "ABC" and ctl.mode == "A"
+    assert ctl.start("ABC", "abc") == rt.ctl.run_id
+    win.quit()

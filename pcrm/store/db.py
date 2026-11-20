@@ -337,9 +337,27 @@ class Store:
                 g["_lat"].append((r["latency_ms_avg"], r["returns"]))
             if r["mem_avg"] is not None:
                 g["_mem"].append((r["mem_avg"], r["hours"]))
+            g.setdefault("_runs", []).append(r["run_id"])
         out = []
         for g in sorted(groups.values(), key=lambda g: g["mode"]):
+            ids = ",".join(str(i) for i in g.pop("_runs", []))
             lat, mem = g.pop("_lat"), g.pop("_mem")
+            if ids:
+                avail, crit = self._query(
+                    f"SELECT AVG(avail_mb), AVG(mem_state='CRITICAL') FROM resource_samples "
+                    f"WHERE run_id IN ({ids})")[0]
+                g["avail_mb_avg"] = round(avail) if avail is not None else None
+                g["critical_ratio"] = round(crit, 3) if crit is not None else None
+                kinds = self._query(
+                    f"SELECT kind, COUNT(*) FROM actions WHERE run_id IN ({ids}) "
+                    f"AND status IN ('OK','PARTIAL') AND kind != 'RESTORE_PRIO' GROUP BY kind")
+                g["by_kind"] = dict(kinds)
+                ls = sorted(v for (v,) in self._query(
+                    f"SELECT r.latency_ms FROM returns r JOIN actions a ON a.action_id=r.action_id "
+                    f"WHERE a.run_id IN ({ids}) AND r.latency_ms IS NOT NULL"))
+                # 평균은 한두 개의 긴 값(페이지가 늦게 끝나는 경우)에 끌려가므로 중앙값도 함께 (D-09)
+                g["latency_ms_median"] = (ls[len(ls) // 2] if len(ls) % 2 else
+                                          (ls[len(ls) // 2 - 1] + ls[len(ls) // 2]) / 2) if ls else None
             n = sum(w for _, w in lat)
             g["latency_ms_avg"] = round(sum(v * w for v, w in lat) / n, 1) if n else None
             h = sum(w for _, w in mem)

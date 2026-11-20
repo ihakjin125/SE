@@ -347,12 +347,15 @@ def cmd_report(args: argparse.Namespace) -> int:
                 continue
             print(f"\n== 방식별 합산: 시나리오 {scen} ==")
             for g in rows:
-                lat = g["latency_ms_avg"]
+                lat, med = g["latency_ms_avg"], g.get("latency_ms_median")
                 print(f"  {g['mode']}  구간 {g['runs']}개 {g['hours']:5.1f}h  "
-                      f"메모리 평균 {g['mem_avg']}%  정리 {g['executed'] or g['decided_only']}건 "
-                      f"(시간당 {g['per_hour']})  30초 내 복귀 {g['returns_30s']} "
-                      f"(비율 {g['unnecessary_rate']})  "
-                      f"평균 복귀 지연 {'-' if lat is None else f'{lat / 1000:.1f}s'}")
+                      f"메모리 평균 {g['mem_avg']}% 가용 {g.get('avail_mb_avg')}MB "
+                      f"자원부족 {g.get('critical_ratio')}  "
+                      f"정리 {g['executed'] or g['decided_only']}건 (시간당 {g['per_hour']}, "
+                      f"{g.get('by_kind', {})})  복귀 {g['returns']} 30초 내 {g['returns_30s']} "
+                      f"(비율 {g['unnecessary_rate']})  복귀 지연 평균 "
+                      f"{'-' if lat is None else f'{lat / 1000:.1f}s'} 중앙값 "
+                      f"{'-' if med is None else f'{med / 1000:.1f}s'}")
         print("\n== 모델 학습 기록 ==")
         for v, ts, n, p, r, f1, mode in store.model_history():
             print(f"  v{v:<3} {datetime.fromtimestamp(ts):%m-%d %H:%M}  표본 {n:6}  "
@@ -397,7 +400,7 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--enter-to-stop", action="store_true", help="Enter를 누르면 종료")
         p.set_defaults(fn=cmd_start if name == "start" else cmd_run)
     p = sub.add_parser("gui", help="관리 화면")
-    p.add_argument("--mode", choices=["A", "B", "C", "BC", ""], default=None,
+    p.add_argument("--mode", choices=["A", "B", "C", "BC", "ABC", ""], default=None,
                    help="시작 모드 (생략하면 지난번 모드, 빈 값이면 관찰만)")
     p.set_defaults(fn=cmd_gui)
     for name, fn in (("stop", cmd_stop), ("status", cmd_status), ("train", cmd_train),
