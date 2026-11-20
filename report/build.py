@@ -30,7 +30,7 @@ for name in ("Normal", "Body Text", "First Paragraph", "Compact"):
     if name in ST:
         set_font(ST[name], 9.5)
         pf = ST[name].paragraph_format
-        pf.space_after = Pt(3); pf.line_spacing = 1.2
+        pf.space_after = Pt(3); pf.line_spacing = 1.15
 heads = {"Heading 1": 17, "Heading 2": 13, "Heading 3": 11.5, "Heading 4": 10.5, "Heading 5": 10}
 for n, sz in heads.items():
     if n in ST:
@@ -124,7 +124,7 @@ def keep_next(p_el):
         k = OxmlElement("w:keepNext"); pPr.insert(1 if pPr.find(qn("w:pStyle")) is not None else 0, k)
 for tbl in d.tables:
     rows = tbl.rows; n = len(rows)
-    whole = n <= 12                       # 짧은 표는 통째로 다음 쪽으로
+    whole = n <= 8                       # 짧은 표는 통째로 다음 쪽으로
     for ri, r in enumerate(rows):
         trPr = r._tr.get_or_add_trPr()
         if trPr.find(qn("w:cantSplit")) is None:
@@ -141,6 +141,26 @@ for tbl in d.tables:
 for p in d.paragraphs:
     if p._p.findall(".//" + qn("w:drawing")):
         keep_next(p._p)
+
+# 짧은 절(제목 + 문단 몇 개, 표·그림 없음)은 쪽 사이에서 나뉘지 않게 통째로 묶음
+body_el = d.element.body
+els = list(body_el.iterchildren())
+def is_heading(el):
+    if el.tag != qn("w:p"): return False
+    ps = el.find(qn("w:pPr") + "/" + qn("w:pStyle"))
+    return ps is not None and ps.get(qn("w:val"), "").startswith("Heading")
+i = 0
+while i < len(els):
+    if is_heading(els[i]):
+        j = i + 1
+        while j < len(els) and not is_heading(els[j]) and els[j].tag != qn("w:sectPr"): j += 1
+        block = els[i:j]
+        simple = all(e.tag == qn("w:p") and not e.findall(".//" + qn("w:drawing")) for e in block)
+        if simple and 2 <= len(block) <= 9:
+            for e in block[:-1]: keep_next(e)
+        i = j
+    else:
+        i += 1
 
 # 표지 + 목차를 본문 앞에 삽입
 body = d.element.body
