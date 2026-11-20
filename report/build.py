@@ -115,6 +115,33 @@ def field(par, instr):
 field(fp, "PAGE")
 for r in fp.runs: r.font.size = Pt(9)
 
+
+# ── 쪽 넘김 규칙: 표·그림이 애매하게 걸치지 않도록 ──
+from docx.text.paragraph import Paragraph
+def keep_next(p_el):
+    pPr = p_el.get_or_add_pPr()
+    if pPr.find(qn("w:keepNext")) is None:
+        k = OxmlElement("w:keepNext"); pPr.insert(1 if pPr.find(qn("w:pStyle")) is not None else 0, k)
+for tbl in d.tables:
+    rows = tbl.rows; n = len(rows)
+    whole = n <= 12                       # 짧은 표는 통째로 다음 쪽으로
+    for ri, r in enumerate(rows):
+        trPr = r._tr.get_or_add_trPr()
+        if trPr.find(qn("w:cantSplit")) is None:
+            trPr.append(OxmlElement("w:cantSplit"))       # 행 하나가 두 쪽에 나뉘지 않게
+        if ri == 0 and trPr.find(qn("w:tblHeader")) is None:
+            trPr.append(OxmlElement("w:tblHeader"))       # 넘어가면 머리행 반복
+        if (whole and ri < n - 1) or (not whole and ri < 3):   # 긴 표는 머리행+2행 이상 함께
+            for c in r.cells:
+                for p in c.paragraphs: keep_next(p._p)
+    prev = tbl._tbl.getprevious()                         # 표 바로 앞 제목·안내 문장은 표와 함께
+    if prev is not None and prev.tag == qn("w:p"):
+        keep_next(prev)
+# 그림은 캡션과 함께, 그림 앞 안내 문장도 그림과 함께
+for p in d.paragraphs:
+    if p._p.findall(".//" + qn("w:drawing")):
+        keep_next(p._p)
+
 # 표지 + 목차를 본문 앞에 삽입
 body = d.element.body
 first = body[0]
