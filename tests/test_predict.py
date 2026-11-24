@@ -186,3 +186,25 @@ def test_d04_never_used_target_not_extrapolated(tmp_path):
                         Target("tab:mail", Kind.TAB, "m")], T0 + 2 * 86400 + 12 * 3600, 60)
     assert out.p["app:onedrive.exe"] == 0.0 and out.p["tab:mail"] > 0.0
     store.close()
+
+
+def test_retrain_in_child_process(tmp_path, monkeypatch):
+    """NFR-02 (TC-REQ-04 2차 발견): 관리 화면은 재학습을 자식 프로세스로 돌리고 결과만 다시 읽는다."""
+    import json
+    import subprocess
+    from pcrm.predict.predictor import ReusePredictor
+    store = Store(tmp_path / "c.db")
+    pred = ReusePredictor(store, tmp_path / "model.json", retrain_in_child=True)
+    calls = []
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd[-2:])
+        (tmp_path / "last_retrain.json").write_text(json.dumps({
+            "version": None, "n_train": 0, "n_test": 0, "n_pos": 0, "precision": 0,
+            "recall": 0, "f1": 0, "baseline_f1": 0, "accepted": False, "mode": "FALLBACK",
+            "reason": "표본 부족"}), encoding="utf-8")
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    pred._retrain_child()
+    assert calls == [["pcrm", "retrain"]]
+    assert pred.last_report.reason == "표본 부족" and pred.model is None
+    store.close()

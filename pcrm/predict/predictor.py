@@ -43,8 +43,12 @@ class Prediction:
 
 
 class ReusePredictor:
-    def __init__(self, store: Store, model_path: Path, clock=time.time) -> None:
+    def __init__(self, store: Store, model_path: Path, clock=time.time,
+                 retrain_in_child: bool = False) -> None:
         self.store, self.model_path, self._clock = store, model_path, clock
+        # True: 재학습을 별도 프로세스에서 실행해 scikit-learn(약 190MB)을 관리 화면 프로세스에
+        # 올리지 않는다 (NFR-02, TC-REQ-04 2차 시험에서 발견)
+        self.retrain_in_child = retrain_in_child
         self._lock = threading.Lock()
         since = clock() - HISTORY_DAYS * DAY
         self.history = History(store.usage_events(since))
@@ -105,9 +109,28 @@ class ReusePredictor:
 
         def job() -> None:
             try:
-                self.retrain()
+                self._retrain_child() if self.retrain_in_child else self.retrain()
             except Exception:
                 log.exception("retrain failed; keeping current model")
             finally:
                 self._training = False
         threading.Thread(target=job, name="retrain", daemon=True).start()
+
+    def _retrain_child(self) -> None:
+        """`python -m pcrm retrain`을 자식 프로세스로 실행하고, 끝나면 모델과 결과를 다시 읽는다."""
+        import json
+        import subprocess
+        import sys
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        t0 = time.perf_counter()
+        subprocess.run([sys.executable, "-m", "pcrm", "retrain"], timeout=900,
+                       creationflags=flags, check=False)
+        report = self.model_path.with_name("last_retrain.json")
+        try:
+            self.last_report = ModelReport(**json.loads(report.read_text(encoding="utf-8")))
+        except (OSError, ValueError, TypeError):
+            log.warning("retrain child left no report")
+        model = LogisticModel.load(self.model_path)
+        if model is not None:
+            self.model = model
+        log.info("retrain child done (%.0fms)", (time.perf_counter() - t0) * 1000)

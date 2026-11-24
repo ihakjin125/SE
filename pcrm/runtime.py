@@ -57,7 +57,8 @@ class Runtime:
         bridge = BridgeServer(config.PIPE_ADDRESS, load_or_create_key(config.key_path()))
         source = WindowsSource()
         rt = Runtime(store, source, WindowsProcessControl(), bridge, ResourceCollector(source),
-                     registry, ReusePredictor(store, config.data_dir() / "model.json"))
+                     registry, ReusePredictor(store, config.data_dir() / "model.json",
+                                                   retrain_in_child=True))
         bridge.start()
         return rt
 

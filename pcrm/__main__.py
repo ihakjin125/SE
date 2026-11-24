@@ -321,6 +321,23 @@ def cmd_train(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_retrain(args: argparse.Namespace) -> int:
+    """관리 화면이 6시간마다 자식 프로세스로 부르는 재학습. 결과는 last_retrain.json에 남긴다."""
+    from dataclasses import asdict
+
+    from pcrm.predict.predictor import ReusePredictor
+    from pcrm.store.db import Store
+    store = Store(config.db_path())
+    try:
+        rep = ReusePredictor(store, config.data_dir() / "model.json").retrain()
+        store.flush()
+        (config.data_dir() / "last_retrain.json").write_text(
+            json.dumps(asdict(rep), ensure_ascii=False), encoding="utf-8")
+    finally:
+        store.close()
+    return 0
+
+
 def cmd_report(args: argparse.Namespace) -> int:
     """수집 현황·시험 비교·모델 기록 요약 (FR-30). 대상 이름은 출력하지 않는다."""
     from pcrm.store.db import Store
@@ -404,7 +421,7 @@ def main(argv: list[str] | None = None) -> int:
                    help="시작 모드 (생략하면 지난번 모드, 빈 값이면 관찰만)")
     p.set_defaults(fn=cmd_gui)
     for name, fn in (("stop", cmd_stop), ("status", cmd_status), ("train", cmd_train),
-                     ("report", cmd_report),
+                     ("report", cmd_report), ("retrain", cmd_retrain),
                      ("install-host", cmd_install_host), ("reset", cmd_reset)):
         sub.add_parser(name).set_defaults(fn=fn)
     p = sub.add_parser("targets"); p.add_argument("--all", action="store_true")

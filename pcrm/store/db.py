@@ -9,6 +9,7 @@ import json
 import queue
 import sqlite3
 import threading
+import time
 from pathlib import Path
 from typing import Any, Callable
 
@@ -50,6 +51,8 @@ CREATE TABLE IF NOT EXISTS model_versions (
 CREATE TABLE IF NOT EXISTS prio_ledger (
     pid INTEGER NOT NULL, create_time REAL NOT NULL, target_key TEXT NOT NULL,
     original INTEGER NOT NULL, lowered_to INTEGER NOT NULL, PRIMARY KEY (pid, create_time));
+CREATE TABLE IF NOT EXISTS protection_changes (
+    ts REAL NOT NULL, target_key TEXT NOT NULL, protection TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS runs (
     run_id INTEGER PRIMARY KEY, mode TEXT NOT NULL, scenario TEXT, started REAL, ended REAL);
 """
@@ -65,6 +68,17 @@ class Store:
         init.executescript(SCHEMA)
         init.execute("INSERT OR IGNORE INTO meta VALUES ('schema_version', ?)",
                      (str(SCHEMA_VERSION),))
+        init.execute("INSERT OR IGNORE INTO meta VALUES ('protection_log_since', ?)",
+                     (str(time.time()),))
+        if not init.execute("SELECT 1 FROM meta WHERE k='protection_baseline'").fetchone():
+            # 이력을 시작한 시각의 보호 상태를 기준점으로 남긴다. 그 뒤 바뀐 적 없는 대상은
+            # 지금 값이 곧 그때 값이다 (TC-REQ-02 3차 실행에서 기준점 누락 발견).
+            since = float(init.execute(
+                "SELECT v FROM meta WHERE k='protection_log_since'").fetchone()[0])
+            init.execute("INSERT INTO protection_changes SELECT ?, target_key, protection "
+                         "FROM targets WHERE target_key NOT IN "
+                         "(SELECT target_key FROM protection_changes)", (since,))
+            init.execute("INSERT INTO meta VALUES ('protection_baseline', '1')")
         init.commit()
         init.close()
         self._q: queue.Queue = queue.Queue()
@@ -117,8 +131,13 @@ class Store:
             "INSERT OR IGNORE INTO targets VALUES (?,?,?,?,?)", rows))
 
     def set_protection(self, key: str, p: Protection) -> None:
-        self._submit(lambda c: c.execute(
-            "UPDATE targets SET protection=? WHERE target_key=?", (p.value, key)))
+        """보호 설정을 바꾸고 변경 이력을 남긴다 (조치 시점의 보호 상태를 확인하기 위함, TC-REQ-02)."""
+        ts = time.time()
+
+        def write(c: sqlite3.Connection) -> None:
+            c.execute("UPDATE targets SET protection=? WHERE target_key=?", (p.value, key))
+            c.execute("INSERT INTO protection_changes VALUES (?, ?, ?)", (ts, key, p.value))
+        self._submit(write)
 
     def protections(self) -> dict[str, Protection]:
         return {k: Protection(v) for k, v in

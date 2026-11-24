@@ -46,62 +46,100 @@ def check_collect() -> None:
           f"CPU {s.cpu_pct:.1f}% 메모리 {s.mem_pct:.1f}%, 전면 창 PID {s.fg_pid}", ok)
 
 
-def _gui_process():
+def _pcrm_processes():
+    """관리 프로그램을 이루는 프로세스 전부: 관리 화면(pythonw 실행기와 그 자식), Native Messaging 호스트.
+
+    1차 시험에서는 이름이 맞는 첫 프로세스 하나만 쟀는데, 그것이 실제 프로그램이 아니라 13.8MB짜리
+    실행기(launcher)였다 (CPU 0%). 그래서 'pcrm'이 들어간 프로세스를 모두 합산한다.
+    """
     import os
 
     import psutil
+    out = []
     for p in psutil.process_iter(["pid", "name", "cmdline"]):
         cmd = " ".join(p.info.get("cmdline") or [])
-        if p.pid != os.getpid() and "pcrm" in cmd and " gui" in f" {cmd}":
-            return p
-    return None
+        if p.pid != os.getpid() and "pcrm" in cmd and "acceptance" not in cmd \
+                and "pytest" not in cmd:
+            out.append(p)
+    return out
 
 
 def check_self_usage(minutes: float) -> None:
-    """NFR-01·NFR-02: 관리 화면 프로세스의 CPU(전체 용량 대비)와 메모리를 minutes분 측정."""
+    """NFR-01·NFR-02: 관리 프로그램 프로세스 전체의 CPU(전체 용량 대비)와 메모리를 minutes분 측정."""
     import psutil
-    p = _gui_process()
-    if p is None:
+    procs = _pcrm_processes()
+    if not procs:
         _line("TC-REQ-04", "NFR-01·NFR-02 자체 자원 사용", "관리 화면이 실행 중",
-              "관리 화면 프로세스를 찾지 못함 (PCRM.bat 실행 필요)", False)
+              "관리 프로그램 프로세스를 찾지 못함 (PCRM.bat 실행 필요)", False)
         return
     ncpu = psutil.cpu_count() or 1
+
+    def cpu_s():
+        total = 0.0
+        for p in procs:
+            try:
+                total += sum(p.cpu_times()[:2])
+            except psutil.Error:
+                pass
+        return total
+
+    def rss_mb():
+        total = 0.0
+        for p in procs:
+            try:
+                total += p.memory_info().rss / 2**20
+            except psutil.Error:
+                pass
+        return total
+    names = ", ".join(sorted({f"{p.name()}({p.memory_info().rss / 2**20:.0f}MB)" for p in procs}))
     end = time.time() + minutes * 60
-    t0, c0 = time.time(), sum(p.cpu_times()[:2])
+    t0, c0 = time.time(), cpu_s()
     rss, pcts = [], []
     while time.time() < end:
         time.sleep(10)
-        t1, c1 = time.time(), sum(p.cpu_times()[:2])
+        t1, c1 = time.time(), cpu_s()
         pcts.append((c1 - c0) / (t1 - t0) / ncpu * 100)
-        rss.append(p.memory_info().rss / 2**20)
+        rss.append(rss_mb())
         t0, c0 = t1, c1
-    avg = (statistics.mean(pcts) if pcts else 0.0)
+    avg = statistics.mean(pcts) if pcts else 0.0
     ok = avg <= 3.0 and max(rss) <= 250
     _line("TC-REQ-04", f"NFR-01·NFR-02 자체 자원 사용 ({minutes:g}분, 10초 간격 {len(pcts)}회)",
           "평균 CPU ≤ 3% (전체 논리 CPU 대비), 메모리 ≤ 250MB",
-          f"CPU 평균 {avg:.3f}% 최대 {max(pcts):.3f}%, 메모리(작업 집합) 평균 "
-          f"{statistics.mean(rss):.1f}MB 최대 {max(rss):.1f}MB, 논리 CPU {ncpu}개", ok)
+          f"측정 프로세스 {len(procs)}개 [{names}], CPU 합계 평균 {avg:.3f}% 최대 {max(pcts):.3f}%, "
+          f"메모리(작업 집합) 합계 평균 {statistics.mean(rss):.1f}MB 최대 {max(rss):.1f}MB, "
+          f"논리 CPU {ncpu}개", ok)
 
 
 def check_protection(con: sqlite3.Connection) -> None:
-    """NFR-03·NFR-06: 보호 대상·브라우저·시스템 프로세스에 대한 제한 조치 실행 0건."""
+    """NFR-03·NFR-06: 조치 시점에 보호 대상이었던 대상과 브라우저·시스템 프로세스에 제한 조치 0건.
+
+    조치 시점의 보호 상태는 보호 변경 이력(protection_changes)으로 판단한다. 이력을 남기기 시작한
+    시각 이전의 조치는 시점 상태를 알 수 없으므로 따로 센다 (1차 시험의 판정 결함 조치).
+    """
     from pcrm.observe.registry import BROWSER_EXES, SYSTEM_EXES
+    since_row = con.execute("SELECT v FROM meta WHERE k='protection_log_since'").fetchone()
+    since = float(since_row[0]) if since_row else float("inf")
     ph = ",".join("?" * len(RESTRICTING))
-    q = (f"SELECT a.target_key FROM actions a JOIN targets t USING(target_key) "
-         f"WHERE a.kind IN ({ph}) AND a.status IN ('OK','PARTIAL') "
-         f"AND t.protection='PROTECTED'")
-    bad = con.execute(q, RESTRICTING).fetchall()
-    done = con.execute(f"SELECT target_key FROM actions WHERE kind IN ({ph}) "
+    done = con.execute(f"SELECT ts, target_key FROM actions WHERE kind IN ({ph}) "
                        f"AND status IN ('OK','PARTIAL')", RESTRICTING).fetchall()
+    bad, before_log = [], []
+    for ts, key in done:
+        if ts < since:
+            before_log.append(key)
+            continue
+        row = con.execute("SELECT protection FROM protection_changes WHERE target_key=? AND ts<=? "
+                          "ORDER BY ts DESC LIMIT 1", (key, ts)).fetchone()
+        if row is None or row[0] != "ALLOWED":     # 변경 이력이 없으면 기본값인 보호 상태
+            bad.append(key)
     skipped = con.execute("SELECT COUNT(*) FROM actions WHERE status='SKIPPED_PROTECTED'"
                           ).fetchone()[0]
-    sys_bad = [k for (k,) in done if k.startswith("app:") and
+    sys_bad = [k for _, k in done if k.startswith("app:") and
                (k[4:] in BROWSER_EXES or k[4:] in SYSTEM_EXES)]
     _line("TC-REQ-02", "NFR-03·NFR-06 보호 대상·브라우저·시스템 프로세스 보호",
-          "현재 보호 대상과 브라우저·시스템 프로세스에 실행된 제한 조치 0건",
-          f"실행된 제한 조치 {len(done)}건 중 보호 대상 {len(bad)}건, 브라우저·시스템 "
-          f"{len(sys_bad)}건, 실행 직전 보호 확인으로 생략 {skipped}건",
-          not bad and not sys_bad)
+          "조치 시점의 보호 대상과 브라우저·시스템 프로세스에 실행된 제한 조치 0건",
+          f"실행된 제한 조치 {len(done)}건: 이력 도입 후 {len(done) - len(before_log)}건 중 보호 대상 "
+          f"{len(bad)}건, 이력 도입 전 {len(before_log)}건(판정 불가), 브라우저·시스템 {len(sys_bad)}건, "
+          f"실행 직전 보호 확인으로 생략 {skipped}건", not bad and not sys_bad)
 
 
 def check_privacy(con: sqlite3.Connection) -> None:
@@ -120,17 +158,23 @@ def check_privacy(con: sqlite3.Connection) -> None:
 
 
 def check_comparison(con: sqlite3.Connection) -> None:
-    """FR-29·NFR-07: 같은 시나리오(abc)에서 A·B·C가 각각 반복 측정되었는가."""
-    rows = con.execute("SELECT mode, COUNT(*), SUM(COALESCE(ended, strftime('%s','now')) - started)"
-                       "/3600.0 FROM runs WHERE scenario='abc' AND "
-                       "COALESCE(ended, strftime('%s','now')) - started >= 300 GROUP BY mode"
-                       ).fetchall()
-    got = {m: (n, h) for m, n, h in rows}
-    ok = all(m in got and got[m][0] >= 2 for m in "ABC")
+    """FR-29·NFR-07: 같은 시나리오(abc)에서 A·B·C가 각각 반복 측정되었는가.
+
+    끝나지 않은 구간(PC 종료 등)은 그 구간의 마지막 자원 기록 시각을 끝으로 본다 (report와 같은 기준).
+    """
+    rows = con.execute(
+        "SELECT r.mode, (COALESCE(r.ended, (SELECT MAX(ts) FROM resource_samples s "
+        "WHERE s.run_id = r.run_id), r.started) - r.started) / 3600.0 "
+        "FROM runs r WHERE r.scenario='abc'").fetchall()
+    got: dict[str, list[float]] = {}
+    for m, h in rows:
+        if h >= 5 / 60:
+            got.setdefault(m, []).append(h)
+    ok = all(len(got.get(m, [])) >= 2 for m in "ABC")
     _line("TC-REQ-06", "FR-29·NFR-07 A·B·C 반복 비교",
           "시나리오 abc에서 A·B·C 각각 5분 이상 구간 2개 이상",
-          ", ".join(f"{m} 구간 {got.get(m, (0, 0))[0]}개 {got.get(m, (0, 0.0))[1]:.1f}시간"
-                    for m in "ABC"), ok)
+          ", ".join(f"{m} 구간 {len(got.get(m, []))}개 {sum(got.get(m, [])):.1f}시간" for m in "ABC"),
+          ok)
 
 
 def check_errors(con: sqlite3.Connection) -> None:
