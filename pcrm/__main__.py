@@ -413,6 +413,9 @@ def main(argv: list[str] | None = None) -> int:
         p = sub.add_parser(name); p.add_argument("keys", nargs="+"); p.set_defaults(fn=fn)
     p = sub.add_parser("actions"); p.add_argument("-n", type=int, default=20)
     p.set_defaults(fn=cmd_actions)
+    p = sub.add_parser("acceptance", help="요구사항 대상 시스템 시험 (과제 4 TC-REQ)")
+    p.add_argument("--minutes", type=float, default=10.0, help="자체 자원 측정 시간(분)")
+    p.set_defaults(fn=lambda a: __import__("pcrm.acceptance", fromlist=["run"]).run(a.minutes))
     args = ap.parse_args(argv)
     return args.fn(args)
 

@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import Enum, IntEnum
 
 
 class Kind(str, Enum):
@@ -126,3 +126,33 @@ def app_key(exe_name: str) -> str:
 
 def tab_key(host: str) -> str:
     return "tab:" + host.lower()
+
+
+# ---- I-05: 정책 엔진(C-05) → 조치 실행기(C-06)로 넘기는 결정 ----
+# 응용 제어 계층과 서비스 계층이 함께 쓰는 인터페이스 객체이므로 여기에 둔다.
+# (실행기가 정책 엔진 모듈을 import하면 하위 계층이 상위 계층에 의존하게 된다: TC-DES-02)
+
+class MemState(IntEnum):
+    NORMAL = 0
+    ELEVATED = 1
+    CRITICAL = 2
+
+
+class ActionKind(str, Enum):
+    DISCARD_TAB = "DISCARD_TAB"
+    TRIM_WS = "TRIM_WS"
+    LOWER_PRIO = "LOWER_PRIO"
+    RESTORE_PRIO = "RESTORE_PRIO"
+
+    @property
+    def restricting(self) -> bool:
+        return self is not ActionKind.RESTORE_PRIO
+
+
+@dataclass(frozen=True)
+class Decision:
+    kind: ActionKind
+    target_key: str
+    reason: str
+    mem_state: MemState
+    p: float | None = None

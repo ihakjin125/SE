@@ -1,3 +1,15 @@
+# ==============================================================================
+# 최초 작성자 : 이학진 (22212050)
+# 최초 작성일 : 2026-11-12
+# 최종 변경일 : 2026-11-24
+# 목적       : U-03 정책 엔진(C-05): 자원 상태 판단과 조치 결정
+# 개정 이력  :
+#   2026-11-12 ver.01 최초 작성
+#   2026-11-13 ver.02 모드 A 반복 판단 결함 수정 (D-01), 작업 묶음 반영
+#   2026-11-17 ver.03 내릴 탭 없는 호스트 제외 (D-05), 작은 앱 제외 (DC-22)
+#   2026-11-24 ver.04 evaluate()를 단계별 함수로 분리 (함수 70줄 규칙),
+#                     결정 객체를 model.py로 이동 (TC-DES-02)
+# ==============================================================================
 """C-05 정책 엔진 (U-03). 무엇을 할지만 결정하고 실행은 U-04에 맡긴다.
 
 FR-10~FR-17, FR-22, FR-25, FR-29, NFR-03. 모든 임계값은 PolicyConfig 한 곳에 모은다
@@ -9,13 +21,8 @@ from dataclasses import dataclass, field
 from enum import Enum, IntEnum
 from typing import Callable
 
-from pcrm.model import Control, Kind, Protection, Snapshot, Target
-
-
-class MemState(IntEnum):
-    NORMAL = 0
-    ELEVATED = 1
-    CRITICAL = 2
+from pcrm.model import (ActionKind, Control, Decision, Kind, MemState, Protection, Snapshot,
+                        Target)
 
 
 class CpuState(IntEnum):
@@ -27,17 +34,6 @@ class RunMode(str, Enum):
     A_OBSERVE = "A"      # 판단만 기록하고 실행하지 않음 (비교 기준선)
     B_FIXED = "B"        # 고정 규칙 (비활성 시간 순)
     C_PERSONAL = "C"     # 재사용 예측·개인화
-
-
-class ActionKind(str, Enum):
-    DISCARD_TAB = "DISCARD_TAB"
-    TRIM_WS = "TRIM_WS"
-    LOWER_PRIO = "LOWER_PRIO"
-    RESTORE_PRIO = "RESTORE_PRIO"
-
-    @property
-    def restricting(self) -> bool:
-        return self is not ActionKind.RESTORE_PRIO
 
 
 @dataclass(frozen=True)
@@ -70,15 +66,6 @@ class PolicyConfig:
     bg_cpu_min_pct: float = 5.0        # 설계 가정값: 'CPU 작업 실행 중' 판정 기준
     regrow_skip_ratio: float = 0.8     # 설계 가정값: 60초 내 80% 이상 재증가한 앱은 보류
     app_min_ws_mb: float = 50.0        # 설계 가정값: 이보다 작은 앱은 줄여도 효과가 없음 (DC-22)
-
-
-@dataclass(frozen=True)
-class Decision:
-    kind: ActionKind
-    target_key: str
-    reason: str
-    mem_state: MemState
-    p: float | None = None
 
 
 @dataclass(frozen=True)
@@ -178,72 +165,106 @@ class PolicyEngine:
         return []
 
     def evaluate(self, ctx: EvalContext) -> list[Decision]:
+        """한 주기의 판단. 탭 → 앱 작업 집합 → CPU 우선순위 → 복구 순서로 결정한다."""
         self.bundle_switch_pending = False
         self.sm.update_state(ctx.snap)
-        now, cfg, state = ctx.snap.ts, self.cfg, self.sm.mem
         use_p = self.mode == RunMode.C_PERSONAL and ctx.p is not None
-        tag = "" if self.mode != RunMode.C_PERSONAL else (" [MODEL]" if use_p else " [FALLBACK]")
-        p = ctx.p or {}
-
-        def grace(t: Target) -> float:
-            return ctx.grace.get(t.key, 1.0) if use_p else 1.0
-
         if self.mode == RunMode.A_OBSERVE:
-            for t in ctx.targets:
-                if t.key in self._virtual and (t.active or t.idle_s < self._virtual[t.key]):
-                    del self._virtual[t.key]       # 사용자가 돌아옴 → 가상 정리 해제
-        eligible = [t for t in ctx.targets
-                    if t.protection == Protection.ALLOWED and t.control == Control.OK
-                    and not t.active and not t.audible and not t.pinned
-                    and t.key not in self._virtual and t.key not in ctx.bundle]  # FR-07, FR-11
-        decisions: list[Decision] = []
+            self._release_virtual(ctx.targets)
+        eligible = self._eligible(ctx)
+        decisions = (self._tab_decision(ctx, eligible, use_p)
+                     + self._trim_decision(ctx, eligible, use_p)
+                     + self._lower_decisions(eligible)
+                     + self._restore_decisions(ctx))
+        if self.mode == RunMode.A_OBSERVE:
+            return self._observe_only(ctx, decisions)
+        return decisions
 
-        # (1) 탭 내용 내리기 — 확장이 연결되어 있을 때만 (FR-15, FR-18)
-        rule = cfg.tab[state]
-        if ctx.tabs_available and now - self._last_tab_action >= rule.min_gap_s:
-            cand = [t for t in eligible if t.kind == Kind.TAB and not t.discarded
-                    and t.extra.get("discardable", 1) > 0            # D-05
-                    and t.idle_s >= rule.min_idle_s * grace(t)
-                    and (not use_p or p.get(t.key, 1.0) < rule.max_p)]
-            if use_p:
-                cand.sort(key=lambda t: (p.get(t.key, 1.0), -t.idle_s))      # FR-22
-            else:
-                cand.sort(key=lambda t: -t.idle_s)
-            if cand:
-                t = cand[0]
-                decisions.append(Decision(
-                    ActionKind.DISCARD_TAB, t.key,
-                    f"{state.name} 비활성 {t.idle_s:.0f}s ≥ {rule.min_idle_s * grace(t):.0f}s"
-                    + (f", p={p.get(t.key, 1.0):.2f} < {rule.max_p}" if use_p else "") + tag,
-                    state, p.get(t.key) if use_p else None))
-                self._last_tab_action = now
+    # ── evaluate()의 단계별 도우미 (함수 70줄 이내 규칙에 맞춰 분리) ──
+    def _tag(self, use_p: bool) -> str:
+        if self.mode != RunMode.C_PERSONAL:
+            return ""
+        return " [MODEL]" if use_p else " [FALLBACK]"
 
-        # (2) 앱 작업 집합 줄이기 — 부담 증가 이상에서만 (FR-16)
-        if state >= MemState.ELEVATED:
-            cand = [t for t in eligible if t.kind == Kind.APP
-                    and t.ws_bytes >= cfg.app_min_ws_mb * 2**20      # DC-22
-                    and t.idle_s >= cfg.app_idle_s * grace(t)
-                    and (not use_p or p.get(t.key, 1.0) < cfg.app_max_p)
-                    and now - self._last_trim.get(t.key, float("-inf")) >= cfg.app_gap_s
-                    and ctx.regrow_ratio(t.key) < cfg.regrow_skip_ratio]
-            cand.sort(key=lambda t: -t.ws_bytes)
-            if cand:
-                t = cand[0]
-                decisions.append(Decision(
-                    ActionKind.TRIM_WS, t.key,
-                    f"{state.name} 비활성 {t.idle_s:.0f}s, 작업 집합 {t.ws_bytes / 2**20:.0f}MB"
-                    + tag, state, p.get(t.key) if use_p else None))
-                self._last_trim[t.key] = now
+    @staticmethod
+    def _grace(ctx: EvalContext, t: Target, use_p: bool) -> float:
+        return ctx.grace.get(t.key, 1.0) if use_p else 1.0
 
-        # (3) CPU 우선순위 (FR-17)
-        if self.sm.cpu == CpuState.HIGH:
-            for t in eligible:
-                if t.kind == Kind.APP and t.cpu_pct >= cfg.bg_cpu_min_pct and \
-                        t.key not in self._lowered:
-                    decisions.append(Decision(ActionKind.LOWER_PRIO, t.key,
-                                              f"CPU HIGH, 백그라운드 {t.cpu_pct:.1f}%", state))
-                    self._lowered.add(t.key)
+    def _release_virtual(self, targets: list[Target]) -> None:
+        for t in targets:
+            if t.key in self._virtual and (t.active or t.idle_s < self._virtual[t.key]):
+                del self._virtual[t.key]           # 사용자가 돌아옴 → 가상 정리 해제
+
+    def _eligible(self, ctx: EvalContext) -> list[Target]:
+        """조절해도 되는 대상: 허용·제어 가능·비활성·소리/고정 아님·묶음 밖 (FR-07, FR-11)."""
+        return [t for t in ctx.targets
+                if t.protection == Protection.ALLOWED and t.control == Control.OK
+                and not t.active and not t.audible and not t.pinned
+                and t.key not in self._virtual and t.key not in ctx.bundle]
+
+    def _tab_decision(self, ctx: EvalContext, eligible: list[Target],
+                      use_p: bool) -> list[Decision]:
+        """탭 내용 내리기 — 확장이 연결되어 있을 때만, 한 번에 하나 (FR-15, FR-18, FR-22)."""
+        now, state, p = ctx.snap.ts, self.sm.mem, ctx.p or {}
+        rule = self.cfg.tab[state]
+        if not ctx.tabs_available or now - self._last_tab_action < rule.min_gap_s:
+            return []
+        cand = [t for t in eligible if t.kind == Kind.TAB and not t.discarded
+                and t.extra.get("discardable", 1) > 0                # D-05
+                and t.idle_s >= rule.min_idle_s * self._grace(ctx, t, use_p)
+                and (not use_p or p.get(t.key, 1.0) < rule.max_p)]
+        if not cand:
+            return []
+        if use_p:
+            cand.sort(key=lambda t: (p.get(t.key, 1.0), -t.idle_s))   # 낮은 재사용 확률 먼저
+        else:
+            cand.sort(key=lambda t: -t.idle_s)                        # 오래 쉰 탭 먼저
+        t = cand[0]
+        limit = rule.min_idle_s * self._grace(ctx, t, use_p)
+        reason = f"{state.name} 비활성 {t.idle_s:.0f}s ≥ {limit:.0f}s"
+        if use_p:
+            reason += f", p={p.get(t.key, 1.0):.2f} < {rule.max_p}"
+        self._last_tab_action = now
+        return [Decision(ActionKind.DISCARD_TAB, t.key, reason + self._tag(use_p),
+                         state, p.get(t.key) if use_p else None)]
+
+    def _trim_decision(self, ctx: EvalContext, eligible: list[Target],
+                       use_p: bool) -> list[Decision]:
+        """앱 작업 집합 줄이기 — 부담 증가 이상에서만, 큰 앱 하나 (FR-16, DC-22)."""
+        now, state, cfg, p = ctx.snap.ts, self.sm.mem, self.cfg, ctx.p or {}
+        if state < MemState.ELEVATED:
+            return []
+        cand = [t for t in eligible if t.kind == Kind.APP
+                and t.ws_bytes >= cfg.app_min_ws_mb * 2**20
+                and t.idle_s >= cfg.app_idle_s * self._grace(ctx, t, use_p)
+                and (not use_p or p.get(t.key, 1.0) < cfg.app_max_p)
+                and now - self._last_trim.get(t.key, float("-inf")) >= cfg.app_gap_s
+                and ctx.regrow_ratio(t.key) < cfg.regrow_skip_ratio]
+        if not cand:
+            return []
+        t = max(cand, key=lambda t: t.ws_bytes)
+        self._last_trim[t.key] = now
+        reason = f"{state.name} 비활성 {t.idle_s:.0f}s, 작업 집합 {t.ws_bytes / 2**20:.0f}MB"
+        return [Decision(ActionKind.TRIM_WS, t.key, reason + self._tag(use_p),
+                         state, p.get(t.key) if use_p else None)]
+
+    def _lower_decisions(self, eligible: list[Target]) -> list[Decision]:
+        """CPU HIGH일 때 CPU를 쓰는 허용 백그라운드 앱의 우선순위를 낮춘다 (FR-17)."""
+        if self.sm.cpu != CpuState.HIGH:
+            return []
+        out = []
+        for t in eligible:
+            if (t.kind == Kind.APP and t.cpu_pct >= self.cfg.bg_cpu_min_pct
+                    and t.key not in self._lowered):
+                out.append(Decision(ActionKind.LOWER_PRIO, t.key,
+                                    f"CPU HIGH, 백그라운드 {t.cpu_pct:.1f}%", self.sm.mem))
+                self._lowered.add(t.key)
+        return out
+
+    def _restore_decisions(self, ctx: EvalContext) -> list[Decision]:
+        """낮춘 우선순위의 복구 조건 확인. 복구는 보호 여부와 무관하게 허용 (FR-17)."""
         by_key = {t.key: t for t in ctx.targets}
+        out = []
         for key in sorted(self._lowered):
             t = by_key.get(key)
             if t is None:                        # 종료된 앱은 복구할 필요 없음
@@ -253,15 +274,16 @@ class PolicyEngine:
                    "보호로 전환" if t.protection == Protection.PROTECTED else
                    "사용자 복귀" if t.active else
                    "작업 묶음 적용" if t.key in ctx.bundle else None)
-            if why:                              # 복구는 보호 여부와 무관하게 허용
-                decisions.append(Decision(ActionKind.RESTORE_PRIO, key, why, state))
+            if why:
+                out.append(Decision(ActionKind.RESTORE_PRIO, key, why, self.sm.mem))
                 self._lowered.discard(key)
+        return out
 
-        if self.mode == RunMode.A_OBSERVE:
-            by_key = {t.key: t for t in ctx.targets}
-            for d in decisions:
-                if d.kind in (ActionKind.DISCARD_TAB, ActionKind.TRIM_WS):
-                    self._virtual[d.target_key] = by_key[d.target_key].idle_s
-            self.unexecuted = decisions
-            return []
-        return decisions
+    def _observe_only(self, ctx: EvalContext, decisions: list[Decision]) -> list[Decision]:
+        """모드 A: 결정은 기록만 하고 실행하지 않으며, 같은 결정의 반복을 막는다 (D-01)."""
+        by_key = {t.key: t for t in ctx.targets}
+        for d in decisions:
+            if d.kind in (ActionKind.DISCARD_TAB, ActionKind.TRIM_WS):
+                self._virtual[d.target_key] = by_key[d.target_key].idle_s
+        self.unexecuted = decisions
+        return []

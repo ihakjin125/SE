@@ -1,3 +1,14 @@
+# ==============================================================================
+# 최초 작성자 : 이학진 (22212050)
+# 최초 작성일 : 2026-11-12
+# 최종 변경일 : 2026-11-24
+# 목적       : U-04 조치 실행기(C-06): 실행 직전 재검사, OS·탭 명령, 효과·복귀 기록
+# 개정 이력  :
+#   2026-11-12 ver.01 최초 작성
+#   2026-11-13 ver.02 탭 복귀 기록 누락 대응 (D-03)
+#   2026-11-17 ver.03 앱 복귀 측정 결함 수정 (D-06, D-07)
+#   2026-11-24 ver.04 결정 객체를 model.py에서 가져오도록 변경 (TC-DES-02)
+# ==============================================================================
 """C-06 조치 실행기 (U-04). 시스템에서 자원 제어 명령을 내보내는 유일한 구성 요소.
 
 - 실행 직전 보호·활성·제어 가능 여부를 다시 검사한다 (NFR-03 이중 검사)
@@ -15,8 +26,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Callable, Protocol
 
-from pcrm.control.policy import ActionKind, Decision
-from pcrm.model import Control, Kind, Protection, Target
+from pcrm.model import ActionKind, Control, Decision, Kind, MemState, Protection, Target
 from pcrm.store.db import Store
 
 log = logging.getLogger(__name__)
@@ -82,7 +92,8 @@ class ActionExecutor:
         self._clock, self._avail = clock, avail_mb
         self.run_id = run_id
         self._next_id = store.max_action_id() + 1
-        self._effects: list[tuple[float, int, int, Target, dict]] = []   # (due, aid, offset, t, before)
+        # (측정 시각, 조치 ID, 경과 초, 대상, 조치 직후 값)
+        self._effects: list[tuple[float, int, int, Target, dict]] = []
         self._pending: dict[str, _Pending] = {}       # target_key → 가장 최근 제한 조치
         self._tab_pending: dict[int, str] = {}        # 내린 탭 ID → target_key
         self._tab_events: collections.deque = collections.deque()
@@ -230,7 +241,6 @@ class ActionExecutor:
         self._sync()
         if not self._store.ledger_all():
             return None
-        from pcrm.control.policy import MemState
         d = Decision(ActionKind.RESTORE_PRIO, "*", reason, MemState.NORMAL)
         return self._restore(d, None, self._clock())
 
